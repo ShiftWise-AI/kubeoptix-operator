@@ -33,6 +33,7 @@ func ReconcileNamespace(ctx context.Context, c client.Client, s Settings) error 
 			"app.kubernetes.io/name":       constants.AppName,
 		},
 	}}
+	markInstallation(ctx, ns)
 	return c.Create(ctx, ns)
 }
 

@@ -10,10 +10,53 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
+
+type installationKey struct{}
+
+func WithInstallation(ctx context.Context, uid types.UID) context.Context {
+	return context.WithValue(ctx, installationKey{}, uid)
+}
+
+func markInstallation(ctx context.Context, obj client.Object) {
+	uid, _ := ctx.Value(installationKey{}).(types.UID)
+	if uid == "" {
+		return
+	}
+	annotations := obj.GetAnnotations()
+	if annotations == nil {
+		annotations = map[string]string{}
+	}
+	annotations[constants.OwnerUIDAnnotation] = string(uid)
+	obj.SetAnnotations(annotations)
+}
+
+func checkInstallation(ctx context.Context, existing client.Object) error {
+	uid, _ := ctx.Value(installationKey{}).(types.UID)
+	if uid == "" {
+		return nil
+	}
+	if controller := metav1.GetControllerOf(existing); controller != nil && controller.UID != uid {
+		return fmt.Errorf("%T %s is controlled by another resource", existing, client.ObjectKeyFromObject(existing))
+	}
+	if current := existing.GetAnnotations()[constants.OwnerUIDAnnotation]; current != "" {
+		if current != string(uid) {
+			return fmt.Errorf("%T %s belongs to another ShiftWise installation", existing, client.ObjectKeyFromObject(existing))
+		}
+		return nil
+	}
+	ls := existing.GetLabels()
+	if ls["app.kubernetes.io/managed-by"] != constants.ManagedBy || ls["app.kubernetes.io/part-of"] != constants.AppName {
+		return fmt.Errorf("%T %s already exists and is not managed by the ShiftWise operator", existing, client.ObjectKeyFromObject(existing))
+	}
+	return nil
+}
 
 func setOwner(scheme *runtime.Scheme, owner client.Object, obj client.Object) error {
 	if owner == nil || owner.GetNamespace() == "" {
@@ -29,6 +72,7 @@ func apply(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner c
 	if err := setOwner(scheme, owner, obj); err != nil {
 		return err
 	}
+	markInstallation(ctx, obj)
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		existing := obj.DeepCopyObject().(client.Object)
 		err := c.Get(ctx, client.ObjectKeyFromObject(obj), existing)
@@ -39,6 +83,9 @@ func apply(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner c
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := checkInstallation(ctx, existing); err != nil {
 			return err
 		}
 		obj.SetResourceVersion(existing.GetResourceVersion())
@@ -61,6 +108,7 @@ func applyIfMissing(ctx context.Context, c client.Client, scheme *runtime.Scheme
 	if err := setOwner(scheme, owner, obj); err != nil {
 		return err
 	}
+	markInstallation(ctx, obj)
 	err := c.Get(ctx, client.ObjectKeyFromObject(obj), obj.DeepCopyObject().(client.Object))
 	if apierrors.IsNotFound(err) {
 		if err := c.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -71,7 +119,11 @@ func applyIfMissing(ctx context.Context, c client.Client, scheme *runtime.Scheme
 	return err
 }
 
-func applyUnstructured(ctx context.Context, c client.Client, u *unstructured.Unstructured) error {
+func applyUnstructured(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, u *unstructured.Unstructured) error {
+	if err := setOwner(scheme, owner, u); err != nil {
+		return err
+	}
+	markInstallation(ctx, u)
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(u.GroupVersionKind())
 	err := c.Get(ctx, client.ObjectKeyFromObject(u), existing)
@@ -82,6 +134,9 @@ func applyUnstructured(ctx context.Context, c client.Client, u *unstructured.Uns
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := checkInstallation(ctx, existing); err != nil {
 		return err
 	}
 	u.SetResourceVersion(existing.GetResourceVersion())

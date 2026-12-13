@@ -56,7 +56,7 @@ func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Env: []corev1.EnvVar{
 							envVar("HOME", "/tmp"),
 							envVar("KUBECONFIG", "/tmp/.kube/config"),
-							envVar("TZ", "America/Sao_Paulo"),
+							envVar("TZ", s.TimeZone),
 						},
 						Ports:          []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						StartupProbe:   httpProbe("/health", 8000, 10, 5, 2, 12),

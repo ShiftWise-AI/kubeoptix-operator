@@ -65,7 +65,7 @@ func reporterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Env: []corev1.EnvVar{
 							envVar("DATA_DIR", "/app/data/reports"),
 							envVar("LOG_LEVEL", "INFO"),
-							envVar("TZ", "America/Sao_Paulo"),
+							envVar("TZ", s.TimeZone),
 							envVar("HOME", "/tmp"),
 							envVar("KUBECONFIG", "/tmp/.kube/config"),
 						},

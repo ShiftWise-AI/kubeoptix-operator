@@ -69,6 +69,20 @@ Use **storage** to configure the shared `harvester-app-data` PVC. New claims
 default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not
 support RWX, set `spec.storage.storageClassName` to a class that does.
 
+Use **Time zone** in the OpenShift creation form, or `spec.timeZone` in YAML,
+to set the same `TZ` environment variable in every application StatefulSet,
+including PostgreSQL and the dashboard's OAuth proxy. Specify an IANA time zone,
+such as `America/Sao_Paulo`, `Europe/Lisbon`, or `UTC`. If omitted, the default
+is `America/Sao_Paulo`.
+
+```yaml
+spec:
+  timeZone: America/Sao_Paulo
+```
+
+Changing `spec.timeZone` updates all StatefulSet pod templates, triggering a
+rolling update so existing pods receive the new value.
+
 Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO)
 claim, back up the data, stop workloads that write to the volume, and copy the
 data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim

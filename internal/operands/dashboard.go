@@ -53,7 +53,7 @@ func ReconcileDashboard(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if err := apply(ctx, c, scheme, owner, svc); err != nil {
 		return err
 	}
-	if err := applyUnstructured(ctx, c, route(constants.DashboardRoute, s.Namespace, constants.DashboardService, "public", "reencrypt", "Redirect", ls, map[string]string{
+	if err := applyUnstructured(ctx, c, scheme, owner, route(constants.DashboardRoute, s.Namespace, constants.DashboardService, "public", "reencrypt", "Redirect", ls, map[string]string{
 		"haproxy.router.openshift.io/timeout": "3m",
 	})); err != nil {
 		return err

@@ -72,6 +72,7 @@ spec:
           - create
           - update
           - patch
+          - delete
         - apiGroups:
           - ''
           resources:

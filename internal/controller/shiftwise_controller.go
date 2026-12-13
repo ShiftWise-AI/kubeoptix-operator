@@ -25,13 +25,14 @@ const requeueAfter = time.Duration(constants.ReconcileInterval) * time.Second
 // ShiftWiseReconciler reconciles a ShiftWise object.
 type ShiftWiseReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme    *runtime.Scheme
+	APIReader client.Reader
 }
 
 // +kubebuilder:rbac:groups=shiftwise.ai,resources=shiftwises,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=shiftwise.ai,resources=shiftwises/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=shiftwise.ai,resources=shiftwises/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services;serviceaccounts;secrets;configmaps;persistentvolumeclaims;events;pods,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets;replicasets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings;roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
@@ -56,8 +57,22 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	settings := operands.FromCR(instance)
 
 	if !instance.DeletionTimestamp.IsZero() {
-		if err := r.cleanup(ctx, settings); err != nil {
+		if !controllerutil.ContainsFinalizer(instance, constants.Finalizer) {
+			return ctrl.Result{}, nil
+		}
+		done, err := r.cleanup(ctx, instance, settings)
+		if err != nil {
 			return ctrl.Result{}, err
+		}
+		if !done {
+			return ctrl.Result{RequeueAfter: requeueAfter}, nil
+		}
+		done, err = r.releaseInstallation(ctx, instance)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !done {
+			return ctrl.Result{RequeueAfter: requeueAfter}, nil
 		}
 		if controllerutil.RemoveFinalizer(instance, constants.Finalizer) {
 			if err := r.Update(ctx, instance); err != nil {
@@ -67,6 +82,18 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
+	if instance.Namespace != constants.DefaultNamespace {
+		return r.rejectInstallation(ctx, instance, fmt.Sprintf("ShiftWise instances must be created in namespace %s", constants.DefaultNamespace))
+	}
+
+	blocked, err := r.claimInstallation(ctx, instance)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if blocked != "" {
+		return r.rejectInstallation(ctx, instance, blocked)
+	}
+
 	if controllerutil.AddFinalizer(instance, constants.Finalizer) {
 		if err := r.Update(ctx, instance); err != nil {
 			return ctrl.Result{}, err
@@ -74,6 +101,7 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{Requeue: true}, nil
 	}
 
+	ctx = operands.WithInstallation(ctx, instance.UID)
 	if err := operands.ReconcileNamespace(ctx, r.Client, settings); err != nil {
 		return r.fail(ctx, instance, fmt.Errorf("namespace: %w", err))
 	}
@@ -117,18 +145,16 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
-func (r *ShiftWiseReconciler) fail(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, recErr error) (ctrl.Result, error) {
-	_ = r.patchStatus(ctx, instance, "Error", "0/0", recErr.Error())
+func (r *ShiftWiseReconciler) rejectInstallation(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, message string) (ctrl.Result, error) {
+	if err := r.patchStatus(ctx, instance, "Error", "0/0", message); err != nil {
+		return ctrl.Result{}, fmt.Errorf("update installation error status: %w", err)
+	}
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
-func (r *ShiftWiseReconciler) cleanup(ctx context.Context, settings operands.Settings) error {
-	for _, obj := range operands.ClusterScopedFor(settings) {
-		if err := operands.DeleteIgnoreMissing(ctx, r.Client, obj); err != nil {
-			return err
-		}
-	}
-	return nil
+func (r *ShiftWiseReconciler) fail(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, recErr error) (ctrl.Result, error) {
+	_ = r.patchStatus(ctx, instance, "Error", "0/0", recErr.Error())
+	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
 func (r *ShiftWiseReconciler) patchStatus(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, phase, ready, message string) error {
@@ -136,6 +162,10 @@ func (r *ShiftWiseReconciler) patchStatus(ctx context.Context, instance *shiftwi
 		latest := &shiftwisev1alpha1.ShiftWise{}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(instance), latest); err != nil {
 			return err
+		}
+		if latest.Status.Phase == phase && latest.Status.ReadyComponents == ready &&
+			latest.Status.Message == message && latest.Status.ObservedGeneration == latest.Generation {
+			return nil
 		}
 		latest.Status.Phase = phase
 		latest.Status.ReadyComponents = ready

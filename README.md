@@ -51,6 +51,11 @@ Operator**. Create the `shiftwise-ai` project if it does not exist, select it,
 and create a **ShiftWise** instance using the default settings. Wait for the
 instance to become **Ready**. The components run in the same project.
 
+The Operator manages the `harvester-secrets-reader` Role and RoleBinding in
+`shiftwise-ai`, granting the shared `shiftwisea-ai-user` service account only the
+`list` verb on Secrets in that namespace. This supplements the existing
+`cluster-reader` binding; it does not grant Secret access in other namespaces.
+
 Only one ShiftWise installation can run in a cluster. Additional instances, or
 instances created outside `shiftwise-ai`, report `Error` without installing
 components when watched by the Operator. An additional instance is retried and

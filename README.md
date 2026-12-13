@@ -65,6 +65,15 @@ For a command-line installation, check the subscription with:
 oc get subscriptions -n openshift-operators
 ```
 
+Use **storage** to configure the shared `harvester-app-data` PVC. New claims
+default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not
+support RWX, set `spec.storage.storageClassName` to a class that does.
+
+Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO)
+claim, back up the data, stop workloads that write to the volume, and copy the
+data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim
+name. Changing `spec.storage.accessModes` does not convert a bound claim.
+
 To create the sample instance from a local checkout, apply the sample and check
 its status:
 

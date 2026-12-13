@@ -63,6 +63,39 @@ func TestReconcileSharedPVCStorageSize(t *testing.T) {
 	}
 }
 
+func TestReconcileSharedPVCAccessModes(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		accessModes []string
+		want        corev1.PersistentVolumeAccessMode
+	}{
+		{name: "default", want: corev1.ReadWriteMany},
+		{name: "explicit", accessModes: []string{string(corev1.ReadWriteOnce)}, want: corev1.ReadWriteOnce},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := newShiftWise()
+			sw.Spec.Storage.AccessModes = tc.accessModes
+			s := FromCR(sw)
+			c := fake.NewClientBuilder().WithScheme(scheme).Build()
+			if err := reconcileSharedPVC(ctx, c, scheme, nil, s); err != nil {
+				t.Fatal(err)
+			}
+			pvc := &corev1.PersistentVolumeClaim{}
+			if err := c.Get(ctx, client.ObjectKey{Name: constants.DataClaimName, Namespace: s.Namespace}, pvc); err != nil {
+				t.Fatal(err)
+			}
+			if modes := pvc.Spec.AccessModes; len(modes) != 1 || modes[0] != tc.want {
+				t.Fatalf("access modes = %v, want [%s]", modes, tc.want)
+			}
+		})
+	}
+}
+
 func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -74,6 +107,7 @@ func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	sw.Spec.Storage.Size = "invalid"
 	s := FromCR(sw)
 	existing := &corev1.PersistentVolumeClaim{ObjectMeta: objectMeta(s.ClaimName, s.Namespace, nil)}
+	existing.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
 	existing.Spec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("10Gi")}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existing).Build()
 	if err := reconcileSharedPVC(ctx, c, scheme, nil, s); err != nil {
@@ -86,5 +120,8 @@ func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	quantity := got.Spec.Resources.Requests[corev1.ResourceStorage]
 	if quantity.Cmp(resource.MustParse("10Gi")) != 0 {
 		t.Fatalf("existing storage changed to %s", quantity.String())
+	}
+	if modes := got.Spec.AccessModes; len(modes) != 1 || modes[0] != corev1.ReadWriteOnce {
+		t.Fatalf("existing access modes changed to %v", modes)
 	}
 }

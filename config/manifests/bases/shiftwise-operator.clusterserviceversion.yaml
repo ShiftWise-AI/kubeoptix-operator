@@ -4,7 +4,7 @@ metadata:
   name: shiftwise-operator.v1.0.2
   namespace: placeholder
   annotations:
-    alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteOnce\"\n        ]\n      }\n    }\n  }\n]"
+    alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteMany\"\n        ]\n      }\n    }\n  }\n]"
     capabilities: Basic Install
     categories: AI/Machine Learning,OpenShift Optional
     containerImage: quay.io/parraes/shiftwise-operator:1.0.2
@@ -52,6 +52,12 @@ spec:
       kind: ShiftWise
       displayName: ShiftWise
       description: "Inst\xE2ncia da plataforma KubeOptix gerenciada pelo ShiftWise Operator."
+      specDescriptors:
+      - path: timeZone
+        displayName: Time zone
+        description: IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:text
   relatedImages:
   - name: manager
     image: quay.io/parraes/shiftwise-operator:1.0.2
@@ -72,6 +78,7 @@ spec:
           - create
           - update
           - patch
+          - delete
         - apiGroups:
           - ''
           resources:

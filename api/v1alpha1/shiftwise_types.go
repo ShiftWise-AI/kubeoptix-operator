@@ -9,6 +9,12 @@ const DefaultTargetNamespace = "shiftwise-ai"
 
 // ShiftWiseSpec defines the desired state of a ShiftWise platform instance.
 type ShiftWiseSpec struct {
+	// TimeZone sets the TZ environment variable for all application StatefulSets.
+	// Use an IANA time zone name, for example America/Sao_Paulo or UTC.
+	// +kubebuilder:default="America/Sao_Paulo"
+	// +kubebuilder:validation:MinLength=1
+	TimeZone string `json:"timeZone,omitempty"`
+
 	// Storage configures the shared PVC used by Harvester, Analyzer, Core AI and Reporter.
 	Storage StorageSpec `json:"storage,omitempty"`
 }

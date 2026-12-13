@@ -5,6 +5,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,6 +25,9 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", s, ls); err != nil {
 		return err
 	}
+	if err := reconcileHarvesterSecretsReader(ctx, c, scheme, owner, s, ls); err != nil {
+		return err
+	}
 	if err := apply(ctx, c, scheme, owner, apiService(constants.HarvesterAPIService, s.Namespace, name, name, 8000, ls)); err != nil {
 		return err
 	}
@@ -34,6 +38,34 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 		return err
 	}
 	return apply(ctx, c, scheme, owner, harvesterSTS(s, ls))
+}
+
+func reconcileHarvesterSecretsReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings, ls map[string]string) error {
+	role := &rbacv1.Role{
+		ObjectMeta: objectMeta(constants.HarvesterSecretsRole, s.Namespace, ls),
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{""},
+			Resources: []string{"secrets"},
+			Verbs:     []string{"list"},
+		}},
+	}
+	if err := apply(ctx, c, scheme, owner, role); err != nil {
+		return err
+	}
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: objectMeta(constants.HarvesterSecretsRole, s.Namespace, ls),
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "Role",
+			Name:     constants.HarvesterSecretsRole,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind:      "ServiceAccount",
+			Name:      constants.SharedServiceAccount,
+			Namespace: s.Namespace,
+		}},
+	}
+	return apply(ctx, c, scheme, owner, binding)
 }
 
 func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
@@ -56,7 +88,7 @@ func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Env: []corev1.EnvVar{
 							envVar("HOME", "/tmp"),
 							envVar("KUBECONFIG", "/tmp/.kube/config"),
-							envVar("TZ", "America/Sao_Paulo"),
+							envVar("TZ", s.TimeZone),
 						},
 						Ports:          []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						StartupProbe:   httpProbe("/health", 8000, 10, 5, 2, 12),

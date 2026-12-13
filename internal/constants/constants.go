@@ -1,11 +1,13 @@
 package constants
 
 const (
-	DefaultNamespace = "shiftwise-ai"
-	OperatorName     = "shiftwise-operator"
-	AppName          = "kubeoptix"
-	ManagedBy        = "shiftwise-operator"
-	Finalizer        = "shiftwise.ai/cleanup"
+	DefaultNamespace   = "shiftwise-ai"
+	OperatorName       = "shiftwise-operator"
+	AppName            = "kubeoptix"
+	ManagedBy          = "shiftwise-operator"
+	Finalizer          = "shiftwise.ai/cleanup"
+	OwnerUIDAnnotation = "shiftwise.ai/owner-uid"
+	InstallationLock   = "shiftwise-installation-lock"
 
 	ImageRegistry          = "quay.io/parraes"
 	ConfigurationsRegistry = "quay.io/parraes"
@@ -33,6 +35,7 @@ const (
 
 	SharedServiceAccount = "shiftwisea-ai-user"
 	ClusterReaderRole    = "cluster-reader"
+	HarvesterSecretsRole = "harvester-secrets-reader"
 
 	DataClaimName      = "harvester-app-data"
 	PostgresSecretName = "kubeoptix-db"

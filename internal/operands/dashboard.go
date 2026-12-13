@@ -53,7 +53,7 @@ func ReconcileDashboard(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if err := apply(ctx, c, scheme, owner, svc); err != nil {
 		return err
 	}
-	if err := applyUnstructured(ctx, c, route(constants.DashboardRoute, s.Namespace, constants.DashboardService, "public", "reencrypt", "Redirect", ls, map[string]string{
+	if err := applyUnstructured(ctx, c, scheme, owner, route(constants.DashboardRoute, s.Namespace, constants.DashboardService, "public", "reencrypt", "Redirect", ls, map[string]string{
 		"haproxy.router.openshift.io/timeout": "3m",
 	})); err != nil {
 		return err
@@ -125,7 +125,7 @@ func dashboardConfigMap(s Settings, ls map[string]string) *corev1.ConfigMap {
 			"REPORTER_API_URL":  "http://" + constants.ReporterAPIService + ":8000",
 			"CORE_AI_API_URL":   "http://" + constants.CoreAIAPIService + "." + s.Namespace + ".svc.cluster.local:8000",
 			"SETTINGS_API_URL":  "http://" + constants.ConfigurationsAPIService + ":8000",
-			"TZ":                "America/Sao_Paulo",
+			"TZ":                s.TimeZone,
 		},
 	}
 }
@@ -155,6 +155,7 @@ func dashboardSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							Image:           s.DashboardImage,
 							ImagePullPolicy: corev1.PullAlways,
 							EnvFrom:         []corev1.EnvFromSource{envFromConfigMap(constants.DashboardConfigMap)},
+							Env:             []corev1.EnvVar{envVar("TZ", s.TimeZone)},
 							Ports:           []corev1.ContainerPort{{Name: "http", ContainerPort: 8080, Protocol: corev1.ProtocolTCP}},
 							ReadinessProbe:  httpProbe("/healthz", 8080, 3, 10, 2, 3),
 							LivenessProbe:   httpProbe("/healthz", 8080, 10, 20, 2, 3),
@@ -174,6 +175,7 @@ func dashboardSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							Name:            constants.DashboardOAuthContainer,
 							Image:           constants.OAuthProxyImage,
 							ImagePullPolicy: corev1.PullIfNotPresent,
+							Env:             []corev1.EnvVar{envVar("TZ", s.TimeZone)},
 							Args: []string{
 								"--https-address=:8443",
 								"--provider=openshift",

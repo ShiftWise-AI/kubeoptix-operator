@@ -4,8 +4,9 @@ metadata:
   name: shiftwise
   namespace: shiftwise-ai
 spec:
+  timeZone: America/Sao_Paulo
   storage:
     name: harvester-app-data
     size: 10Gi
     accessModes:
-      - ReadWriteOnce
+      - ReadWriteMany

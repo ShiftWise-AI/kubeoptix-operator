@@ -1,14 +1,74 @@
 package operands
 
 import (
+	"context"
 	"crypto/rand"
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 )
+
+func TestTimeZoneAcrossStatefulSets(t *testing.T) {
+	t.Parallel()
+	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	sw := newShiftWise()
+	ctx := context.Background()
+	builders := []func(Settings, map[string]string) *appsv1.StatefulSet{
+		harvesterSTS, analyzerSTS, coreAISTS, reporterSTS,
+		configurationsSTS, postgresSTS, dashboardSTS,
+	}
+	// Reuse the client to verify timezone changes also update existing workloads.
+	for _, tc := range []struct {
+		name, configured, want string
+	}{
+		{"omitted", "", "America/Sao_Paulo"},
+		{"custom", "Europe/Lisbon", "Europe/Lisbon"},
+		{"utc", "UTC", "UTC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw.Spec.TimeZone = tc.configured
+			s := FromCR(sw)
+			for _, build := range builders {
+				sts := build(s, nil)
+				if err := apply(ctx, c, scheme, nil, sts); err != nil {
+					t.Fatal(err)
+				}
+				got := &appsv1.StatefulSet{}
+				if err := c.Get(ctx, client.ObjectKeyFromObject(sts), got); err != nil {
+					t.Fatal(err)
+				}
+				for _, container := range got.Spec.Template.Spec.Containers {
+					count := 0
+					for _, env := range container.Env {
+						if env.Name == "TZ" {
+							count++
+							if env.Value != tc.want || env.ValueFrom != nil {
+								t.Errorf("%s/%s TZ = %+v, want %q", got.Name, container.Name, env, tc.want)
+							}
+						}
+					}
+					if count != 1 {
+						t.Errorf("%s/%s has %d TZ entries, want 1", got.Name, container.Name, count)
+					}
+				}
+			}
+			if got := dashboardConfigMap(s, nil).Data["TZ"]; got != tc.want {
+				t.Errorf("dashboard ConfigMap TZ = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestFromCRDefaults(t *testing.T) {
 	t.Parallel()

@@ -2,18 +2,113 @@ package operands
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
+
+func TestReconcileHarvesterSecretsReader(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := shiftwisev1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	sw := newShiftWise()
+	sw.UID = "test-installation"
+	s := FromCR(sw)
+	ctx := WithInstallation(context.Background(), sw.UID)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	key := client.ObjectKey{Name: "harvester-secrets-reader", Namespace: s.Namespace}
+	wantRules := []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"list"}}}
+	wantRef := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: key.Name}
+	wantSubjects := []rbacv1.Subject{{Kind: "ServiceAccount", Name: "shiftwisea-ai-user", Namespace: s.Namespace}}
+
+	for i := 0; i < 2; i++ {
+		if err := ReconcileHarvester(ctx, c, scheme, sw, s); err != nil {
+			t.Fatal(err)
+		}
+		role := &rbacv1.Role{}
+		if err := c.Get(ctx, key, role); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(role.Rules, wantRules) {
+			t.Fatalf("rules = %+v, want %+v", role.Rules, wantRules)
+		}
+		binding := &rbacv1.RoleBinding{}
+		if err := c.Get(ctx, key, binding); err != nil {
+			t.Fatal(err)
+		}
+		if binding.RoleRef != wantRef || !reflect.DeepEqual(binding.Subjects, wantSubjects) {
+			t.Fatalf("unexpected binding: %+v", binding)
+		}
+		for _, obj := range []client.Object{role, binding} {
+			owner := metav1.GetControllerOf(obj)
+			if owner == nil || owner.UID != sw.UID || obj.GetAnnotations()[constants.OwnerUIDAnnotation] != string(sw.UID) {
+				t.Fatalf("%T missing installation ownership", obj)
+			}
+		}
+		if i == 0 {
+			role.Rules[0].Verbs = []string{"get", "list", "watch"}
+			if err := c.Update(ctx, role); err != nil {
+				t.Fatal(err)
+			}
+			binding.Subjects[0].Name = "other-account"
+			if err := c.Update(ctx, binding); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestReconcileHarvesterSecretsReaderErrors(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"roles", "rolebindings"} {
+		t.Run(resource, func(t *testing.T) {
+			ctx := context.Background()
+			s := FromCR(newShiftWise())
+			denied := errors.New("RBAC creation denied")
+			c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+					if _, ok := obj.(*rbacv1.Role); ok && resource == "roles" {
+						return denied
+					}
+					if _, ok := obj.(*rbacv1.RoleBinding); ok && resource == "rolebindings" {
+						return denied
+					}
+					return c.Create(ctx, obj, opts...)
+				},
+			}).Build()
+			if err := ReconcileHarvester(ctx, c, scheme, nil, s); !errors.Is(err, denied) {
+				t.Fatalf("RBAC error not returned: %v", err)
+			}
+			sts := &appsv1.StatefulSet{}
+			if err := c.Get(ctx, client.ObjectKey{Name: constants.HarvesterName, Namespace: s.Namespace}, sts); !apierrors.IsNotFound(err) {
+				t.Fatalf("harvester workload created despite RBAC error: %v", err)
+			}
+		})
+	}
+}
 
 func TestReconcileSharedPVCStorageSize(t *testing.T) {
 	for _, tc := range []struct {
@@ -63,6 +158,39 @@ func TestReconcileSharedPVCStorageSize(t *testing.T) {
 	}
 }
 
+func TestReconcileSharedPVCAccessModes(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		accessModes []string
+		want        corev1.PersistentVolumeAccessMode
+	}{
+		{name: "default", want: corev1.ReadWriteMany},
+		{name: "explicit", accessModes: []string{string(corev1.ReadWriteOnce)}, want: corev1.ReadWriteOnce},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := newShiftWise()
+			sw.Spec.Storage.AccessModes = tc.accessModes
+			s := FromCR(sw)
+			c := fake.NewClientBuilder().WithScheme(scheme).Build()
+			if err := reconcileSharedPVC(ctx, c, scheme, nil, s); err != nil {
+				t.Fatal(err)
+			}
+			pvc := &corev1.PersistentVolumeClaim{}
+			if err := c.Get(ctx, client.ObjectKey{Name: constants.DataClaimName, Namespace: s.Namespace}, pvc); err != nil {
+				t.Fatal(err)
+			}
+			if modes := pvc.Spec.AccessModes; len(modes) != 1 || modes[0] != tc.want {
+				t.Fatalf("access modes = %v, want [%s]", modes, tc.want)
+			}
+		})
+	}
+}
+
 func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -74,6 +202,7 @@ func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	sw.Spec.Storage.Size = "invalid"
 	s := FromCR(sw)
 	existing := &corev1.PersistentVolumeClaim{ObjectMeta: objectMeta(s.ClaimName, s.Namespace, nil)}
+	existing.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
 	existing.Spec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("10Gi")}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existing).Build()
 	if err := reconcileSharedPVC(ctx, c, scheme, nil, s); err != nil {
@@ -86,5 +215,8 @@ func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	quantity := got.Spec.Resources.Requests[corev1.ResourceStorage]
 	if quantity.Cmp(resource.MustParse("10Gi")) != 0 {
 		t.Fatalf("existing storage changed to %s", quantity.String())
+	}
+	if modes := got.Spec.AccessModes; len(modes) != 1 || modes[0] != corev1.ReadWriteOnce {
+		t.Fatalf("existing access modes changed to %v", modes)
 	}
 }

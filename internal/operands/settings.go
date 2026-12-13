@@ -1,6 +1,8 @@
 package operands
 
 import (
+	corev1 "k8s.io/api/core/v1"
+
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
@@ -9,6 +11,7 @@ import (
 type Settings struct {
 	Namespace string
 	Instance  string
+	TimeZone  string
 
 	HarvesterImage      string
 	AnalyzerImage       string
@@ -39,6 +42,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 	s := Settings{
 		Namespace: sw.Spec.Namespace(),
 		Instance:  sw.Name,
+		TimeZone:  firstNonEmpty(sw.Spec.TimeZone, "America/Sao_Paulo"),
 
 		ClaimName:    firstNonEmpty(sw.Spec.Storage.ExistingClaim, sw.Spec.Storage.Name, constants.DataClaimName),
 		StorageSize:  firstNonEmpty(sw.Spec.Storage.Size, constants.DefaultStorageSize),
@@ -65,7 +69,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		PostgresImage:       constants.DefaultPostgresImage,
 	}
 	if len(s.AccessModes) == 0 {
-		s.AccessModes = []string{"ReadWriteOnce"}
+		s.AccessModes = []string{string(corev1.ReadWriteMany)}
 	}
 	return s
 }

@@ -32,6 +32,21 @@ func TestStorageSizeSchema(t *testing.T) {
 			if crd.Kind != "CustomResourceDefinition" {
 				t.Fatalf("expected CRD, got %s", crd.Kind)
 			}
+			spec := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"]
+			t.Run("timeZone", func(t *testing.T) {
+				for _, required := range spec.Required {
+					if required == "timeZone" {
+						t.Fatal("timeZone must remain optional for existing instances")
+					}
+				}
+				timeZone := spec.Properties["timeZone"]
+				if timeZone.Type != "string" || timeZone.Default == nil || string(timeZone.Default.Raw) != `"America/Sao_Paulo"` {
+					t.Fatalf("unexpected timeZone schema: %+v", timeZone)
+				}
+				if timeZone.MinLength == nil || *timeZone.MinLength != 1 {
+					t.Fatal("an explicitly empty timeZone must be rejected")
+				}
+			})
 			storage := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["storage"]
 			for _, required := range storage.Required {
 				if required == "size" {

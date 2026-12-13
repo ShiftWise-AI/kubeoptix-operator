@@ -54,6 +54,7 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Name:            name,
 						Image:           s.ConfigurationsImage,
 						ImagePullPolicy: corev1.PullIfNotPresent,
+						Env:             []corev1.EnvVar{envVar("TZ", s.TimeZone)},
 						EnvFrom:         []corev1.EnvFromSource{envFromSecret(s.PostgresSecret)},
 						Ports:           []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						LivenessProbe:   httpProbe("/q/health/live", 8000, 20, 10, 3, 3),

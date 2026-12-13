@@ -44,7 +44,7 @@ func analyzerSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							envVar("KUBECONFIG", "/tmp/kubeconfig"),
 							envVar("ENV", "openshift"),
 							envVar("SYSTEM_SETTINGS_URL", "http://"+constants.ConfigurationsAPIService+":8000"),
-							envVar("TZ", "America/Sao_Paulo"),
+							envVar("TZ", s.TimeZone),
 						},
 						Ports:        []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						VolumeMounts: []corev1.VolumeMount{mount("app-data", "/app/data")},

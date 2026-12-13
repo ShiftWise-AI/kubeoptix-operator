@@ -160,6 +160,16 @@ def csv() -> dict:
                         "kind": "ShiftWise",
                         "displayName": "ShiftWise",
                         "description": "Instância da plataforma KubeOptix gerenciada pelo ShiftWise Operator.",
+                        "specDescriptors": [
+                            {
+                                "path": "timeZone",
+                                "displayName": "Time zone",
+                                "description": "IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.",
+                                "x-descriptors": [
+                                    "urn:alm:descriptor:com.tectonic.ui:text"
+                                ],
+                            }
+                        ],
                     }
                 ]
             },

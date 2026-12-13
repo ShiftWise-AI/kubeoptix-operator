@@ -54,6 +54,13 @@ spec:
               description: ShiftWiseSpec defines the desired state of a ShiftWise platform instance.
               type: object
               properties:
+                timeZone:
+                  default: America/Sao_Paulo
+                  description: |-
+                    TimeZone sets the TZ environment variable for all application StatefulSets.
+                    Use an IANA time zone name, for example America/Sao_Paulo or UTC.
+                  minLength: 1
+                  type: string
                 storage:
                   description: Shared PVC used by Harvester, Analyzer, Core AI and Reporter. PostgreSQL credentials are generated automatically.
                   type: object

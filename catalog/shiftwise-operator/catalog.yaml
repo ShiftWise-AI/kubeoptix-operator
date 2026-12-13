@@ -9,9 +9,9 @@ schema: olm.channel
 package: shiftwise-operator
 name: stable
 entries:
-- name: shiftwise-operator.v1.0.1
 - name: shiftwise-operator.v1.0.2
   replaces: shiftwise-operator.v1.0.1
+- name: shiftwise-operator.v1.0.1
 ---
 schema: olm.bundle
 package: shiftwise-operator
@@ -94,7 +94,7 @@ properties:
 - type: olm.csv.metadata
   value:
     annotations:
-      alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteOnce\"\n        ]\n      }\n    }\n  }\n]"
+      alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteMany\"\n        ]\n      }\n    }\n  }\n]"
       capabilities: Basic Install
       categories: AI/Machine Learning,OpenShift Optional
       containerImage: quay.io/parraes/shiftwise-operator:1.0.2
@@ -111,6 +111,12 @@ properties:
         kind: ShiftWise
         displayName: ShiftWise
         description: "Inst\xE2ncia da plataforma KubeOptix gerenciada pelo ShiftWise Operator."
+        specDescriptors:
+        - path: timeZone
+          displayName: Time zone
+          description: IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
     description: Operador Kubernetes/OpenShift que reconcilia o CR ShiftWise na plataforma KubeOptix (Harvester, Analyzer, Core AI, Configurations, Reporter, Dashboard e PostgreSQL).
     displayName: ShiftWise Operator
     icon:

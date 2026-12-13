@@ -11,6 +11,7 @@ import (
 type Settings struct {
 	Namespace string
 	Instance  string
+	TimeZone  string
 
 	HarvesterImage      string
 	AnalyzerImage       string
@@ -41,6 +42,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 	s := Settings{
 		Namespace: sw.Spec.Namespace(),
 		Instance:  sw.Name,
+		TimeZone:  firstNonEmpty(sw.Spec.TimeZone, "America/Sao_Paulo"),
 
 		ClaimName:    firstNonEmpty(sw.Spec.Storage.ExistingClaim, sw.Spec.Storage.Name, constants.DataClaimName),
 		StorageSize:  firstNonEmpty(sw.Spec.Storage.Size, constants.DefaultStorageSize),

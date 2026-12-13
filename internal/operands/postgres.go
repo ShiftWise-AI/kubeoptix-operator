@@ -70,6 +70,7 @@ func postgresSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Image:           s.PostgresImage,
 						ImagePullPolicy: corev1.PullIfNotPresent,
 						Env: []corev1.EnvVar{
+							envVar("TZ", s.TimeZone),
 							secretEnv("POSTGRESQL_USER", s.PostgresSecret, "POSTGRESQL_USER"),
 							secretEnv("POSTGRESQL_PASSWORD", s.PostgresSecret, "POSTGRESQL_PASSWORD"),
 							secretEnv("POSTGRESQL_DATABASE", s.PostgresSecret, "POSTGRESQL_DATABASE"),

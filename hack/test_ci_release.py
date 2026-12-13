@@ -217,5 +217,33 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.run_alias_update(SOURCE, "v1.0.7"), "")
 
 
+class BranchFlowTests(unittest.TestCase):
+    def test_allowed_and_rejected_pull_requests(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/branch-limits.yml"
+        script = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["jobs"]["check-flow"]["steps"][0]["run"]
+        repository = "ShiftWise-AI/kubeoptix-operator"
+        cases = [
+            ("develop", "fix/pvc", repository, True),
+            ("develop", "fix/pvc", "fork/operator", True),
+            ("develop", "feature/new", repository, True),
+            ("develop", "fix/", repository, False),
+            ("develop", "other/pvc", repository, False),
+            ("main", "develop", repository, True),
+            ("main", "develop", "fork/operator", False),
+            ("main", "fix/pvc-1.2.3", repository, True),
+            ("main", "fix/pvc-1.2.3", "fork/operator", False),
+            ("main", "fix/pvc", repository, False),
+            ("main", "feature/new", repository, False),
+            ("", "", "", True),
+        ]
+        for base, head, head_repository, allowed in cases:
+            with self.subTest(base=base, head=head, head_repository=head_repository):
+                environment = dict(os.environ, BASE_REF=base, HEAD_REF=head,
+                                   HEAD_REPOSITORY=head_repository, GITHUB_REPOSITORY=repository)
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
+                                        env=environment, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, allowed, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

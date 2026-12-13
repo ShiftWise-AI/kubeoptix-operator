@@ -35,6 +35,7 @@ const (
 
 	SharedServiceAccount = "shiftwisea-ai-user"
 	ClusterReaderRole    = "cluster-reader"
+	HarvesterSecretsRole = "harvester-secrets-reader"
 
 	DataClaimName      = "harvester-app-data"
 	PostgresSecretName = "kubeoptix-db"

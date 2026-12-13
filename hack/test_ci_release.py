@@ -118,6 +118,38 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(output.read_text().count("version=1.0.6\n"), 2)
 
 
+class BranchFlowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/branch-limits.yml"
+        cls.script = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["jobs"]["check-flow"]["steps"][0]["run"]
+
+    def test_branch_policy(self):
+        cases = [
+            ("develop", "fix/pvc", "owner/repo", True),
+            ("develop", "feature/example", "fork/repo", True),
+            ("develop", "fix/example", "fork/repo", True),
+            ("develop", "fix/", "owner/repo", False),
+            ("develop", "other/example", "owner/repo", False),
+            ("main", "develop", "owner/repo", True),
+            ("main", "develop", "fork/repo", False),
+            ("main", "fix/pvc-1.2.3", "owner/repo", True),
+            ("main", "fix/pvc-1.2.3", "fork/repo", False),
+            ("main", "fix/pvc", "owner/repo", False),
+            ("main", "feature/example", "owner/repo", False),
+            ("", "", "", True),
+        ]
+        for base, head, repository, allowed in cases:
+            with self.subTest(base=base, head=head, repository=repository):
+                result = subprocess.run(
+                    ["bash", "-e", "-c", self.script],
+                    env={**os.environ, "BASE_REF": base, "HEAD_REF": head,
+                         "HEAD_REPOSITORY": repository, "GITHUB_REPOSITORY": "owner/repo"},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode == 0, allowed, result.stdout + result.stderr)
+
+
 class WorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

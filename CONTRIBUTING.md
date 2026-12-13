@@ -6,6 +6,7 @@ This repository is one component of the KubeOptix platform.
 
 - Keep only `develop` and `main`.
 - Start changes from `develop`; `main` is the production/release branch.
+- Open `feature/*` or `fix/*` pull requests against `develop`. Pull requests to `main` must come from the same repository's `develop` branch or a versioned `fix/*` branch.
 - Describe the change, impact, and validation when proposing a merge from `develop` to `main`.
 
 ## Validation and releases

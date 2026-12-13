@@ -65,76 +65,17 @@ For a command-line installation, check the subscription with:
 oc get subscriptions -n openshift-operators
 ```
 
-<<<<<<< HEAD
-Maintainers who need to publish a new version to quay.io (requires `podman login quay.io` with push access to the `parraes` org) can build and push before applying the `CatalogSource`:
+Use **storage** to configure the shared `harvester-app-data` PVC. New claims
+default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not
+support RWX, set `spec.storage.storageClassName` to a class that does.
 
-```bash
-./hack/install-catalog.sh --build --version 1.0.8
-```
+Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO)
+claim, back up the data, stop workloads that write to the volume, and copy the
+data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim
+name. Changing `spec.storage.accessModes` does not convert a bound claim.
 
-At the end, the script confirms that the `CatalogSource` is **READY** and that the package shows up in the `PackageManifest`:
-
-```bash
-oc get catalogsource shiftwise-operator-catalog -n openshift-marketplace
-oc get packagemanifest -n openshift-marketplace | grep shiftwise
-```
-
-**Screenshot 1 — CatalogSource READY on OpenShift**
-
-![CatalogSource READY](docs/images/01-catalogsource.png)
-
----
-
-## 2. Install from OperatorHub
-
-1. In the console, open **Operators → OperatorHub**.
-2. In the source filter, check **ShiftWise Operator Catalog**.
-3. Search for **ShiftWise Operator** and open the tile.
-4. Click **Install** and confirm. The suggested namespace is `shiftwise-ai`.
-
-**Screenshot 2 — OperatorHub, searching for ShiftWise Operator**
-
-![OperatorHub](docs/images/02-operatorhub.png)
-
-**Screenshot 3 — Operator install screen**
-
-![Install](docs/images/03-install.png)
-
----
-
-## 3. Find the installed operator
-
-**Operators → Installed Operators**. In the project selector, use `shiftwise-ai` or **All Projects** and open **ShiftWise Operator**.
-
-**Screenshot 4 — Installed Operators**
-
-![Installed Operators](docs/images/04-installed-operators.png)
-
----
-
-## 4. Create a ShiftWise instance
-
-On the operator page, confirm the project is **`shiftwise-ai`**. Then: **ShiftWise → Create ShiftWise** tab.
-
-Use **storage** to configure the shared `harvester-app-data` PVC. New claims default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not support RWX, set `spec.storage.storageClassName` to a class that does.
-
-Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO) claim, back up the data, stop workloads that write to the volume, and copy the data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim name. Changing `spec.storage.accessModes` does not convert a bound claim.
-
-**Screenshot 5 — Create ShiftWise form**
-
-![Create ShiftWise](docs/images/05-create-shiftwise.png)
-
-Wait for the instance to become **Ready**.
-
-**Screenshot 6 — Instance Ready**
-
-![ShiftWise Ready](docs/images/06-shiftwise-ready.png)
-
-Via CLI:
-=======
 To create the sample instance from a local checkout, apply the sample and check
 its status:
->>>>>>> origin/develop
 
 ```bash
 oc apply -f config/samples/shiftwise.ai_v1alpha1_shiftwise.yaml

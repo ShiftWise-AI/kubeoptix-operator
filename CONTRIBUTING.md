@@ -4,8 +4,9 @@ This repository is one component of the KubeOptix platform.
 
 ## Branches
 
-- Keep only `develop` and `main`.
-- Start changes from `develop`; `main` is the production/release branch.
+- Use `develop` and `main` as the long-lived branches.
+- Start work from `develop` on a `feature/*` or `fix/*` branch and target `develop` in the pull request.
+- `main` is the production/release branch. It accepts PRs only from `develop` or a versioned `fix/<component>-X.Y.Z` branch in this repository.
 - Describe the change, impact, and validation when proposing a merge from `develop` to `main`.
 
 ## Validation and releases

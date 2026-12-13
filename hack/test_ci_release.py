@@ -121,8 +121,9 @@ class ReleaseTests(unittest.TestCase):
 class WorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/publish-quay.yml"
-        cls.workflow = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        cls.workflow = yaml.load((workflows / "publish-quay.yml").read_text(), Loader=yaml.BaseLoader)
+        cls.branch_flow = yaml.load((workflows / "branch-limits.yml").read_text(), Loader=yaml.BaseLoader)
         cls.publish = cls.workflow["jobs"]["publish"]
 
     def step(self, name):
@@ -155,6 +156,27 @@ class WorkflowTests(unittest.TestCase):
         gate = self.workflow["jobs"]["ci-required"]["steps"][0]["run"]
         self.assertNotIn('.test.result == "skipped"', gate)
         self.assertIn('.test.result == "success"', gate)
+
+    def test_allowed_pr_branches(self):
+        script = self.branch_flow["jobs"]["check-flow"]["steps"][0]["run"]
+        repository = "ShiftWise-AI/kubeoptix-operator"
+        for base, head, head_repository, allowed in (
+            ("develop", "feature/storage", repository, True),
+            ("develop", "fix/pvc", repository, True),
+            ("develop", "hotfix/pvc", repository, False),
+            ("main", "feature/storage", repository, False),
+            ("main", "fix/pvc", repository, False),
+            ("main", "fix/harvester-1.0.2", repository, True),
+            ("main", "fix/harvester-1.0.2", "fork/kubeoptix-operator", False),
+            ("main", "develop", repository, True),
+            ("main", "develop", "fork/kubeoptix-operator", False),
+        ):
+            with self.subTest(base=base, head=head, repository=head_repository):
+                environment = dict(os.environ, BASE_REF=base, HEAD_REF=head,
+                                   HEAD_REPOSITORY=head_repository, GITHUB_REPOSITORY=repository)
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-s"], env=environment,
+                                        input=script, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if allowed else 1, result.stdout + result.stderr)
 
     def test_component_version_is_independent_from_operator_release(self):
         build = self.step("Build Operator image without publishing")["with"]

@@ -118,6 +118,33 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(output.read_text().count("version=1.0.6\n"), 2)
 
 
+class BranchFlowTests(unittest.TestCase):
+    def test_allowed_and_rejected_flows(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/branch-limits.yml"
+        script = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["jobs"]["check-flow"]["steps"][0]["run"]
+        repository = "ShiftWise-AI/kubeoptix-operator"
+        for base, head, head_repository, allowed in (
+            ("develop", "fix/pvc", repository, True),
+            ("develop", "fix/pvc", "fork/operator", True),
+            ("develop", "feature/example", repository, True),
+            ("develop", "fix/", repository, False),
+            ("develop", "other/example", repository, False),
+            ("main", "develop", repository, True),
+            ("main", "develop", "fork/operator", False),
+            ("main", "fix/security-1.2.3", repository, True),
+            ("main", "fix/security-1.2.3", "fork/operator", False),
+            ("main", "fix/pvc", repository, False),
+            ("other", "fix/pvc", repository, False),
+            ("", "", "", True),
+        ):
+            with self.subTest(base=base, head=head, head_repository=head_repository):
+                environment = dict(os.environ, BASE_REF=base, HEAD_REF=head,
+                                   HEAD_REPOSITORY=head_repository, GITHUB_REPOSITORY=repository)
+                result = subprocess.run(["bash", "-e"], input=script, text=True,
+                                        capture_output=True, env=environment)
+                self.assertEqual(result.returncode == 0, allowed, result.stdout + result.stderr)
+
+
 class WorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

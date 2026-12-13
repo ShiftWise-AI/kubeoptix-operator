@@ -8,4 +8,4 @@ spec:
     name: harvester-app-data
     size: 10Gi
     accessModes:
-      - ReadWriteOnce
+      - ReadWriteMany

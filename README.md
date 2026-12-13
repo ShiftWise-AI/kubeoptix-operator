@@ -88,7 +88,9 @@ oc get packagemanifest -n openshift-marketplace | grep shiftwise
 
 On the operator page, confirm the project is **`shiftwise-ai`**. Then: **ShiftWise → Create ShiftWise** tab.
 
-The only field that matters is **storage** (size of the shared volume). The operator fills in the rest.
+Use **storage** to configure the shared `harvester-app-data` PVC. New claims default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not support RWX, set `spec.storage.storageClassName` to a class that does.
+
+Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO) claim, back up the data, stop workloads that write to the volume, and copy the data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim name. Changing `spec.storage.accessModes` does not convert a bound claim.
 
 **Screenshot 5 — Create ShiftWise form**
 

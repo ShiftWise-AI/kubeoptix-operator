@@ -1,6 +1,8 @@
 package operands
 
 import (
+	corev1 "k8s.io/api/core/v1"
+
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
@@ -65,7 +67,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		PostgresImage:       constants.DefaultPostgresImage,
 	}
 	if len(s.AccessModes) == 0 {
-		s.AccessModes = []string{"ReadWriteOnce"}
+		s.AccessModes = []string{string(corev1.ReadWriteMany)}
 	}
 	return s
 }

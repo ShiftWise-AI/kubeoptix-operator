@@ -72,3 +72,4 @@ overlay-layers/
 
 # Local caches
 .cache/
+__pycache__/

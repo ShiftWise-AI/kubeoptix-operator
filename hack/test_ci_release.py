@@ -167,6 +167,8 @@ class WorkflowTests(unittest.TestCase):
             ("main", "feature/storage", repository, False),
             ("main", "fix/pvc", repository, False),
             ("main", "fix/harvester-1.0.2", repository, True),
+            ("main", "fix/components", repository, True),
+            ("main", "fix/components", "fork/kubeoptix-operator", False),
             ("main", "fix/harvester-1.0.2", "fork/kubeoptix-operator", False),
             ("main", "develop", repository, True),
             ("main", "develop", "fork/kubeoptix-operator", False),
@@ -177,6 +179,14 @@ class WorkflowTests(unittest.TestCase):
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-s"], env=environment,
                                         input=script, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0 if allowed else 1, result.stdout + result.stderr)
+
+    def test_governance_has_one_trigger_path_and_required_tests_remain(self):
+        self.assertNotIn("branch-flow", self.workflow["jobs"])
+        self.assertEqual(self.publish["needs"], ["test", "security"])
+        self.assertEqual(
+            self.workflow["jobs"]["ci-required"]["needs"], ["test", "security", "publish"],
+        )
+        self.assertIn("pull_request", self.branch_flow["on"])
 
     def test_component_version_is_independent_from_operator_release(self):
         build = self.step("Build Operator image without publishing")["with"]

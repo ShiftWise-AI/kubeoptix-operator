@@ -146,7 +146,18 @@ For a command-line catalog installation, inspect the subscription:
 oc get subscriptions -n openshift-operators
 ```
 
-Only one ShiftWise installation can run in a cluster. Additional instances, or instances created outside `shiftwise-ai`, report `Error` without installing components. An additional instance can be retried after the current installation is fully removed. The default installation watches all namespaces.
+The Operator manages the `harvester-secrets-reader` Role and RoleBinding in
+`shiftwise-ai`, granting the shared `shiftwisea-ai-user` service account only the
+`list` verb on Secrets in that namespace. This supplements the existing
+`cluster-reader` binding; it does not grant Secret access in other namespaces.
+
+Only one ShiftWise installation can run in a cluster. Additional instances, or
+instances created outside `shiftwise-ai`, report `Error` without installing
+components when watched by the Operator. An additional instance can be retried
+after the existing installation has been fully removed. The default installation
+watches all namespaces. Existing instances outside `shiftwise-ai` must be deleted
+before creating a new installation; their existing components are not removed
+automatically on upgrade.
 
 Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator's suggested default time zone is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate.
 

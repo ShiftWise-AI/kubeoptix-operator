@@ -1,38 +1,102 @@
 # ShiftWise Operator
 
-ShiftWise AI manages the KubeOptix platform on OpenShift. The Operator deploys
-and manages its data collection, analysis, AI, reporting, dashboard, and database
-components.
+> **One-line elevator pitch:** Install and manage the integrated KubeOptix assessment platform on Red Hat OpenShift through a `ShiftWise` custom resource.
 
-## Installation
+[![CI](https://img.shields.io/github/actions/workflow/status/ShiftWise-AI/kubeoptix-operator/publish-quay.yml?branch=main&style=flat-square)](https://github.com/ShiftWise-AI/kubeoptix-operator/actions)
+[![Release](https://img.shields.io/github/v/release/ShiftWise-AI/kubeoptix-operator?style=flat-square)](https://github.com/ShiftWise-AI/kubeoptix-operator/releases)
+[![License](https://img.shields.io/github/license/ShiftWise-AI/kubeoptix-operator?style=flat-square)](LICENSE)
+![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white)
 
-The recommended and standard installation method is the OpenShift Console
-OperatorHub catalog.
+**Project status:** Active development.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Architecture & Ecosystem Role](#architecture--ecosystem-role)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Configuration](#configuration)
+- [Usage & Examples](#usage--examples)
+- [Development & Testing](#development--testing)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
+## Overview
+
+ShiftWise Operator manages the KubeOptix platform on OpenShift. It reconciles a `ShiftWise` custom resource and installs the collection, analysis, dashboard, reporting, configuration, and database components into the `shiftwise-ai` project.
+
+The Operator is distributed through the ShiftWise Operator Catalog. The standard installation path is OpenShift OperatorHub; a command-line helper can register the catalog and create its subscription.
+
+## Key Features
+
+- Installs the integrated platform using OpenShift's Operator Lifecycle Manager (OLM).
+- Reconciles a `ShiftWise` custom resource and reports readiness.
+- Configures shared data storage and a common time zone for application workloads.
+- Restricts the deployment to one active ShiftWise installation per cluster.
+- Cleans up Operator-managed resources when an instance is removed, subject to ownership and safety checks.
+
+## Architecture & Ecosystem Role
+
+The Operator is the deployment and lifecycle layer for the KubeOptix services. Workloads run in the `shiftwise-ai` project; the Dashboard is exposed through an OpenShift Route, while the other services communicate inside the project.
+
+```mermaid
+flowchart LR
+    Admin[Cluster administrator] --> OLM[OperatorHub / OLM]
+    OLM --> Operator[ShiftWise Operator]
+    User[ShiftWise custom resource] --> Operator
+    Operator --> Harvester[Harvester]
+    Operator --> Analyzer[Analyzer]
+    Operator --> CoreAI[Core AI]
+    Operator --> Dashboard[Dashboard]
+    Operator --> Configurations[Configurations API]
+    Operator --> Reporter[Reporter]
+    Operator --> Database[(PostgreSQL)]
+    Dashboard --> Route[OpenShift Route]
+```
+
+### Project Structure
+
+```text
+.
+├── api/                 # Custom resource API types
+├── cmd/                 # Operator entry point
+├── config/              # CRDs, RBAC, samples, and OLM configuration
+├── internal/            # Reconciliation and platform logic
+├── hack/                # Installation, release, and generation helpers
+├── bundle/
+├── catalog/
+├── go.mod
+└── Makefile
+```
+
+## Prerequisites
+
+- OpenShift 4.x with the default cluster-wide OperatorGroup in `openshift-operators`.
+- Cluster permissions to register a `CatalogSource`, create an OLM subscription, and inspect subscriptions across the cluster.
+- A default StorageClass supporting the desired PVC access mode, or an explicitly configured storage class.
+- For development: Go 1.26 or later, as specified by `go.mod`.
+- `oc` and `curl` for command-line catalog installation.
+
+## Quick Start
+
+### Install from OperatorHub
 
 1. Open the OpenShift Console and switch to the **Administrator** perspective.
-2. Select **Operators → OperatorHub** (or the available Operators catalog).
-3. Search for **ShiftWise Operator**.
-4. Select the Operator from the **Community** catalog.
-5. Select **Install** and use the default installation options.
-6. Wait for the Operator to appear as successfully installed under **Operators → Installed Operators**.
+2. Select **Operators → OperatorHub**.
+3. Search for **ShiftWise Operator**, select it, and install with the default options.
+4. Wait for it to appear under **Operators → Installed Operators**.
+5. Create or select the `shiftwise-ai` project and create a **ShiftWise** instance.
+6. Wait for the instance status to become **Ready**, then open the Dashboard Route.
 
-## Alternative: command-line installation
+The catalog must be registered before the Operator is discoverable in OperatorHub. If it is not already available, use the alternative below.
 
-The script registers the project's catalog and creates an automatic OLM
-subscription to its `stable` channel. The catalog's `stable` image tracks the
-latest published Operator release; OLM selects the channel's current version and
-automatically applies subsequent updates. Catalog synchronization can take a
-few minutes.
+### Register the catalog from the command line
 
-Prerequisites:
-
-- An active OpenShift cluster with the `oc` CLI installed and logged in.
-- Permissions to create a CatalogSource and install Operators, and to list
-  subscriptions across the cluster.
-- The default cluster-wide OperatorGroup in `openshift-operators`.
-- `curl` to download the script.
-
-Download and run the script:
+The helper registers the catalog and creates an OLM subscription to the `stable` channel:
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/ShiftWise-AI/kubeoptix-operator/main/hack/install-catalog.sh
@@ -40,56 +104,35 @@ chmod +x install-catalog.sh
 ./install-catalog.sh
 ```
 
-The script can be run again without creating duplicate resources. If an existing
-ShiftWise subscription uses another catalog or installation configuration, manage
-that subscription in the OpenShift Console instead.
+Catalog synchronization can take a few minutes. The helper is safe to rerun; if an existing subscription uses another catalog or installation configuration, manage it in the OpenShift Console.
 
-## Basic usage
+## Configuration
 
-In the console, check **Operators → Installed Operators** for **ShiftWise
-Operator**. Create the `shiftwise-ai` project if it does not exist, select it,
-and create a **ShiftWise** instance using the default settings. Wait for the
-instance to become **Ready**. The components run in the same project.
+Use the `ShiftWise` custom resource to configure shared storage and the time zone:
 
-Only one ShiftWise installation can run in a cluster. Additional instances, or
-instances created outside `shiftwise-ai`, report `Error` without installing
-components when watched by the Operator. An additional instance is retried and
-can start after the existing installation has been fully removed. The default
-installation watches all namespaces.
-Existing instances outside `shiftwise-ai` must be deleted before creating a new
-installation; their existing components are not removed automatically on upgrade.
+| Field | Default | Description |
+| :--- | :--- | :--- |
+| `spec.storage` | Operator defaults | PVC configuration for shared application data |
+| `spec.storage.accessModes` | `ReadWriteMany` | Access mode for a newly created shared claim |
+| `spec.storage.storageClassName` | Cluster default | StorageClass for a newly created PVC |
+| `spec.storage.existingClaim` | — | Reuse an existing PVC instead of creating one |
+| `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to application StatefulSets |
 
-For a command-line installation, check the subscription with:
-
-```bash
-oc get subscriptions -n openshift-operators
-```
-
-Use **storage** to configure the shared `harvester-app-data` PVC. New claims
-default to `ReadWriteMany` (RWX). If the cluster's default StorageClass does not
-support RWX, set `spec.storage.storageClassName` to a class that does.
-
-Use **Time zone** in the OpenShift creation form, or `spec.timeZone` in YAML,
-to set the same `TZ` environment variable in every application StatefulSet,
-including PostgreSQL and the dashboard's OAuth proxy. Specify an IANA time zone,
-such as `America/Sao_Paulo`, `Europe/Lisbon`, or `UTC`. If omitted, the default
-is `America/Sao_Paulo`.
+Example:
 
 ```yaml
 spec:
   timeZone: America/Sao_Paulo
+  storage:
+    accessModes:
+      - ReadWriteMany
 ```
 
-Changing `spec.timeZone` updates all StatefulSet pod templates, triggering a
-rolling update so existing pods receive the new value.
+An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
 
-Existing PVCs are not changed. To migrate an existing `ReadWriteOnce` (RWO)
-claim, back up the data, stop workloads that write to the volume, and copy the
-data to a new RWX PVC. Then set `spec.storage.existingClaim` to the new claim
-name. Changing `spec.storage.accessModes` does not convert a bound claim.
+## Usage & Examples
 
-To create the sample instance from a local checkout, apply the sample and check
-its status:
+Create the sample resource from a local checkout after creating the `shiftwise-ai` project:
 
 ```bash
 oc apply -f config/samples/shiftwise.ai_v1alpha1_shiftwise.yaml
@@ -97,22 +140,46 @@ oc get shiftwise shiftwise -n shiftwise-ai
 oc get route kubeoptix-dashboard -n shiftwise-ai
 ```
 
-The sample uses the `shiftwise-ai` project, which must exist before applying it.
-Open the dashboard using the route once the instance is ready.
+For a command-line catalog installation, inspect the subscription:
 
-Deleting a ShiftWise instance while the Operator is running deletes its
-PostgreSQL and Operator-created shared PVCs. Their storage may be permanently
-deleted depending on the volume reclaim policy; a claim specified in
-`spec.storage.existingClaim` is retained. The Operator may
-also delete a namespace it created, including other resources added to it.
-Pre-existing namespaces and namespaces containing the Operator, the instance,
-another ShiftWise instance, or an existing claim are retained. Cleanup can remain
-blocked by API errors, resource finalizers, or ambiguous legacy ownership; check
-the Operator logs before retrying.
+```bash
+oc get subscriptions -n openshift-operators
+```
 
-For contribution guidance, see [CONTRIBUTING.md](CONTRIBUTING.md). The optional
-isolated API-server cleanup test requires `KUBEBUILDER_ASSETS` to point to
-compatible `kube-apiserver` and `etcd` binaries.
+Only one ShiftWise installation can run in a cluster. Additional instances, or instances created outside `shiftwise-ai`, report `Error` without installing components. An additional instance can be retried after the current installation is fully removed. The default installation watches all namespaces.
+
+Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator's suggested default time zone is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate.
+
+> [!WARNING]
+> Deleting a `ShiftWise` instance while the Operator is running deletes its PostgreSQL and Operator-created shared PVCs. Depending on the volume reclaim policy, stored data may be permanently deleted. A claim supplied with `spec.storage.existingClaim` is retained. The Operator may also delete a namespace it created, including other resources added to it. Back up required data before deletion.
+
+Pre-existing namespaces and namespaces containing the Operator, the instance, another ShiftWise instance, or an existing claim are retained. Cleanup can remain blocked by API errors, resource finalizers, or ambiguous legacy ownership; inspect the Operator logs before retrying.
+
+## Development & Testing
+
+Run the unit tests:
+
+```bash
+go test ./...
+```
+
+The Makefile also provides:
+
+```bash
+make test
+make build
+make lint
+```
+
+`make test` runs formatting, `go vet`, and `go test ./...`. `make lint` uses `golangci-lint` when installed; otherwise it reports that linting was skipped. The optional isolated API-server cleanup test requires `KUBEBUILDER_ASSETS` to point to compatible `kube-apiserver` and `etcd` binaries.
+
+## Contributing
+
+Contributions are welcome. Read the repository's [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a pull request.
+
+## Security
+
+Review the Operator's RBAC permissions and storage settings before deployment. Do not include cluster credentials or sensitive manifests in public issues. Do not report vulnerabilities through public issues; contact project maintainers through a private channel.
 
 ## License
 

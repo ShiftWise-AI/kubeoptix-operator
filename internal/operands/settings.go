@@ -62,7 +62,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 
 		HarvesterImage:      "quay.io/parraes/kubeoptix-harvester:1.0.9@sha256:743703004e96202c2e644b82858200ce7c6571ff9b7b7c2275c7598d84e69cff",
 		AnalyzerImage:       "quay.io/parraes/kubeoptix-analyzer:1.0.9@sha256:20fdba75129b2a21b8f4f5d438a5c98853760f52877aff496acc842129aded1a",
-		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.8@sha256:6795beba17d82b44ee4f2ad526fc53b58df7b9567e78468756469ae44d663536",
+		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.9@sha256:4c3c6d2f5efdada3dc26070c1c37be683d0a9a46427b7d58921ee7f8a63e0a5d",
 		ConfigurationsImage: "quay.io/parraes/kubeoptix-configurations:1.0.7@sha256:d111a4e05ef7813060815ef77182d8249538828e382a93e2f45ae8287164ac03",
 		ReporterImage:       "quay.io/parraes/kubeoptix-reporter:1.0.7@sha256:4cdabcab8c933361751aab7b2b74ecf2a06fea0563bf77e06475ea683ec20fa5",
 		DashboardImage:      "quay.io/parraes/kubeoptix-dashboard:1.0.9@sha256:d524033bc2a02445bac75a58e40a421609e01c9dbca0990b777047efe06e83c1",

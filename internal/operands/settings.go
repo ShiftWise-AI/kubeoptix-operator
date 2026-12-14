@@ -61,7 +61,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		Dashboard:      true,
 
 		HarvesterImage:      registryImage(constants.HarvesterName),
-		AnalyzerImage:       "quay.io/parraes/kubeoptix-analyzer:1.0.8@sha256:8511e3b008d6fefdf8dcc77207ed9476a9585f95ce860f6af0967c7d29b7250c",
+		AnalyzerImage:       "quay.io/parraes/kubeoptix-analyzer:1.0.9@sha256:20fdba75129b2a21b8f4f5d438a5c98853760f52877aff496acc842129aded1a",
 		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.7@sha256:e625b9bae3675a0f248aad12a64e49177b64ab334863d382cc7ed87074973edd",
 		ConfigurationsImage: "quay.io/parraes/kubeoptix-configurations:1.0.7@sha256:d111a4e05ef7813060815ef77182d8249538828e382a93e2f45ae8287164ac03",
 		ReporterImage:       "quay.io/parraes/kubeoptix-reporter:1.0.7@sha256:4cdabcab8c933361751aab7b2b74ecf2a06fea0563bf77e06475ea683ec20fa5",

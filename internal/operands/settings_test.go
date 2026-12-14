@@ -82,7 +82,7 @@ func TestFromCRDefaults(t *testing.T) {
 	if s.PostgresSecret != "kubeoptix-db" {
 		t.Fatalf("postgres secret = %q", s.PostgresSecret)
 	}
-	wantImage := "quay.io/parraes/kubeoptix-harvester:1.0.0"
+	wantImage := "quay.io/parraes/kubeoptix-harvester:1.0.9@sha256:743703004e96202c2e644b82858200ce7c6571ff9b7b7c2275c7598d84e69cff"
 	if s.HarvesterImage != wantImage {
 		t.Fatalf("harvester image = %q, want %q", s.HarvesterImage, wantImage)
 	}

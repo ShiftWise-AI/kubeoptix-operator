@@ -1,6 +1,9 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -67,6 +70,98 @@ class CommunityPreparationTests(unittest.TestCase):
         write(path, {"fbc": {"enabled": True, "catalog_mapping": []}})
         with self.assertRaisesRegex(ValueError, "mapping changed"):
             community.prepare(self.bundle, self.community, self.destination, "1.1.0")
+
+
+class CommunitySubmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.repo = self.root / "community"
+        self.repo.mkdir()
+        self.fork = self.root / "fork.git"
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        subprocess.run(["git", "init", "-q", "--initial-branch=main", str(self.repo)],
+                       env=self.env, check=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(self.fork)], env=self.env, check=True)
+        package = self.repo / "operators/shiftwise-operator"
+        package.mkdir(parents=True)
+        (package / "ci.yaml").write_text("baseline\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "baseline\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>")
+
+        source = self.root / "submission/operators/shiftwise-operator/1.1.9"
+        source.mkdir(parents=True)
+        (source / "bundle.yaml").write_text("bundle\n")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        git_wrapper = bin_dir / "git"
+        git_wrapper.write_text("""#!/usr/bin/env bash
+args=()
+for arg in "$@"; do
+  if [[ "$arg" == "https://github.com/example/community-operators-prod.git" ]]; then
+    args+=("$FORK_PATH")
+  else
+    args+=("$arg")
+  fi
+done
+exec "$REAL_GIT" "${args[@]}"
+""")
+        git_wrapper.chmod(0o755)
+        gh = bin_dir / "gh"
+        gh.write_text("""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$GH_CALLS"
+if [[ "$*" == *"repos/example/community-operators-prod"* ]]; then
+  echo redhat-openshift-ecosystem/community-operators-prod
+elif [[ "$*" == *"--method GET"* ]]; then
+  printf '%s\\n' "${EXISTING_PR:-}"
+elif [[ "$*" == *"--method POST"* ]]; then
+  [[ "${FAIL_PR:-}" != "1" ]] || exit 1
+  echo https://github.com/redhat-openshift-ecosystem/community-operators-prod/pull/42
+else
+  exit 1
+fi
+""")
+        gh.chmod(0o755)
+        self.env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", REAL_GIT=shutil.which("git"),
+                        FORK_PATH=str(self.fork), GH_CALLS=str(self.root / "gh-calls"),
+                        RUNNER_TEMP=str(self.root), GITHUB_STEP_SUMMARY=str(self.root / "summary"),
+                        GH_TOKEN="test-token", COMMUNITY_FORK_OWNER="example",
+                        COMMUNITY_DCO_NAME="Example Contributor",
+                        COMMUNITY_DCO_EMAIL="contributor@example.invalid", VERSION="1.1.9")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args], env=self.env,
+                              text=True, capture_output=True, check=True).stdout
+
+    def submit(self):
+        return subprocess.run(["bash", str(Path(__file__).with_name("submit-community.sh"))],
+                              cwd=self.root, env=self.env, text=True, capture_output=True)
+
+    def test_creates_signed_off_pr_and_reuses_existing_pr(self):
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        message = self.git("log", "-1", "--format=%B")
+        self.assertIn("Signed-off-by: Example Contributor <contributor@example.invalid>", message)
+        self.assertEqual(self.git("show", "--format=", "--name-only").strip(),
+                         "operators/shiftwise-operator/1.1.9/bundle.yaml")
+        self.assertIn("/pull/42", (self.root / "summary").read_text())
+        self.env["EXISTING_PR"] = "https://github.com/example/pull/42"
+        result = self.submit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Existing pull request", result.stdout)
+        self.assertEqual((self.root / "gh-calls").read_text().count("--method POST"), 1)
+
+    def test_does_not_overwrite_branch_after_pr_creation_failure(self):
+        self.env["FAIL_PR"] = "1"
+        result = self.submit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PR creation failed", result.stderr)
+        self.env.pop("FAIL_PR")
+        result = self.submit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists without an open PR", result.stderr)
 
 
 class ManualCatalogTests(unittest.TestCase):

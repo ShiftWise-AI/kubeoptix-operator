@@ -16,6 +16,41 @@ SPEC.loader.exec_module(release)
 SOURCE = "a" * 40
 
 
+class CatalogInstallTests(unittest.TestCase):
+    def test_registers_catalog_without_installing_operator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            oc = root / "oc"
+            oc.write_text("""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$OC_CALLS"
+case "$1 $2" in
+  "whoami " | "get --raw") exit 0 ;;
+  "apply -f") cat > "$OC_MANIFEST"; [[ "${OC_FAIL_APPLY:-}" != 1 ]] ;;
+  "get catalogsource") printf 'READY' ;;
+  *) echo "unexpected oc command: $*" >&2; exit 1 ;;
+esac
+""")
+            oc.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
+                       OC_CALLS=str(root / "calls"), OC_MANIFEST=str(root / "manifest"))
+            script = Path(__file__).with_name("install-catalog.sh")
+            for _ in range(2):
+                result = subprocess.run(["bash", str(script)], env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = yaml.safe_load((root / "manifest").read_text())
+            self.assertEqual(manifest["kind"], "CatalogSource")
+            self.assertEqual(manifest["metadata"]["name"], "shiftwise-operator-catalog")
+            self.assertEqual(manifest["metadata"]["namespace"], "openshift-marketplace")
+            calls = (root / "calls").read_text().splitlines()
+            self.assertEqual(sum(call.startswith("apply ") for call in calls), 2)
+            self.assertFalse(any("subscription" in call or "csv" in call or call.startswith("create ")
+                                 for call in calls))
+            result = subprocess.run(["bash", str(script)], env=dict(env, OC_FAIL_APPLY="1"),
+                                    text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("failed to apply CatalogSource", result.stderr)
+
+
 class ReleaseTests(unittest.TestCase):
     def test_initial_version(self):
         self.assertEqual(release.next_version([]), "1.1.0")

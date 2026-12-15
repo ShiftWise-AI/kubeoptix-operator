@@ -126,7 +126,7 @@ Use the `ShiftWise` custom resource to configure shared storage and the time zon
 | Field | Default | Description |
 | :--- | :--- | :--- |
 | `spec.storage` | Operator defaults | PVC configuration for shared application data |
-| `spec.storage.accessModes` | Determined from StorageClass annotation | Explicit access mode for a newly created shared claim |
+| `spec.storage.accessModes` | Determined from StorageClass annotation, or RWX for CRC hostpath | Explicit access mode for a newly created shared claim |
 | `spec.storage.storageClassName` | Cluster default | StorageClass for a newly created PVC |
 | `spec.storage.existingClaim` | — | Reuse an existing PVC instead of creating one |
 | `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to application StatefulSets |
@@ -141,7 +141,7 @@ spec:
       - ReadWriteMany
 ```
 
-When `accessModes` is omitted, the Operator selects the named StorageClass, or the most recently created default StorageClass, and reads its `shiftwise.ai/rwx-supported` annotation. An administrator must set it to `true` for RWX or `false` for RWO after verifying the storage backend. Kubernetes does not expose a reliable per-StorageClass list of supported access modes; if the annotation is missing or invalid, the instance reports an error instead of guessing. Alternatively set `spec.storage.accessModes` explicitly.
+When `accessModes` is omitted, the Operator selects the named StorageClass, or the most recently created default StorageClass, and reads its `shiftwise.ai/rwx-supported` annotation. An administrator can set it to `true` for RWX or `false` for RWO after verifying the storage backend. If the annotation is absent, the Operator defaults to RWX only for the CRC StorageClass `crc-csi-hostpath-provisioner` with provisioner `kubevirt.io.hostpath-provisioner`. Kubernetes does not expose a reliable per-StorageClass list of supported access modes; for other classes without the annotation, or any class with an invalid annotation, the instance reports an error. Alternatively set `spec.storage.accessModes` explicitly.
 
 RWO permits access from multiple pods only when they run on the same node. On a multi-node cluster, ensure all shared-volume consumers can run on that node or use a genuinely shared RWX backend. An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
 

@@ -193,7 +193,7 @@ class ManualCatalogTests(unittest.TestCase):
                       if doc.get("schema") == "olm.bundle" and doc.get("name") == olm.CSV_NAME)
         metadata = next(prop["value"] for prop in bundle["properties"]
                         if prop["type"] == "olm.csv.metadata")
-        self.assertIn({"name": "KubeOptix-AI"}, csv["spec"]["maintainers"])
+        self.assertIn({"name": "KubeOptix-AI", "email": "pedroarraes@gmail.com"}, csv["spec"]["maintainers"])
         self.assertIn({"name": "KubeOptix-AI", "url": "https://kuboptix.ai"}, csv["spec"]["links"])
         self.assertEqual(metadata["maintainers"], csv["spec"]["maintainers"])
         self.assertEqual(metadata["links"], csv["spec"]["links"])

@@ -135,7 +135,7 @@ def csv() -> dict:
                 "e PostgreSQL)."
             ),
             "keywords": ["shiftwise", "kubeoptix", "openshift", "kubernetes", "aiops"],
-            "maintainers": [{"name": "KubeOptix-AI"}],
+            "maintainers": [{"name": "KubeOptix-AI", "email": "pedroarraes@gmail.com"}],
             "provider": {"name": "ShiftWise AI"},
             "maturity": "alpha",
             "minKubeVersion": "1.26.0",

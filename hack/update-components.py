@@ -7,7 +7,8 @@ import time
 
 
 REPOSITORY = "ShiftWise-AI/kubeoptix-operator"
-BRANCH = "fix/components"
+BRANCH = "feature/components"
+BASE_BRANCH = "develop"
 SETTINGS = "internal/operands/settings.go"
 FIELDS = {
     "analyzer": "Analyzer",
@@ -77,10 +78,10 @@ def replace_image(text, component, value):
     )
 
 
-def merge_settings(main, shared, component, reference):
-    result = main
+def merge_settings(base, shared, component, reference):
+    result = base
     for name in FIELDS:
-        selected = newer(image(main, name), image(shared, name))
+        selected = newer(image(base, name), image(shared, name))
         if name == component:
             selected = newer(selected, reference)
         result = replace_image(result, name, selected)
@@ -116,20 +117,21 @@ def remote_head():
 
 
 def ensure_pr():
-    path = f"repos/{REPOSITORY}/pulls?state=open&head=ShiftWise-AI:{BRANCH}&base=main"
+    path = f"repos/{REPOSITORY}/pulls?state=open&head=ShiftWise-AI:{BRANCH}&base={BASE_BRANCH}"
     existing = api(path)
     if existing:
         return
     try:
         api(f"repos/{REPOSITORY}/pulls", "POST", {
-            "title": "fix: update verified component images",
+            "title": "feat: update verified component images",
             "head": BRANCH,
-            "base": "main",
+            "base": BASE_BRANCH,
             "body": (
                 "Grouped, tested component image updates, pinned by immutable digest.\n\n"
                 "Review the diff for the complete set of versions. This branch is updated "
                 "by service releases; every push must pass the required checks again. "
-                "The automation does not approve or merge this PR."
+                "The automation does not approve or merge this PR. After it is merged into "
+                "develop, promote the Operator changes to main with a separate manual PR."
             ),
         })
     except subprocess.CalledProcessError:
@@ -147,55 +149,57 @@ def update(component, release_version, digest):
         raise ValueError("Operator checkout must be clean")
     reference = f'"quay.io/parraes/kubeoptix-{component}:{release_version}@{digest}"'
     for attempt in range(6):
-        run("git", "fetch", "origin", "main")
-        main_sha = run("git", "rev-parse", "FETCH_HEAD")
+        run("git", "fetch", "origin", BASE_BRANCH)
+        target_sha = run("git", "rev-parse", "FETCH_HEAD")
         shared_sha = remote_head()
-        main = run("git", "show", f"{main_sha}:{SETTINGS}") + "\n"
-        shared = main
+        base_settings = run("git", "show", f"{target_sha}:{SETTINGS}") + "\n"
+        shared = base_settings
         if shared_sha:
             run("git", "fetch", "origin", BRANCH)
             shared_sha = run("git", "rev-parse", "FETCH_HEAD")
-            changed = run("git", "diff", "--name-only", f"{main_sha}...{shared_sha}").splitlines()
+            changed = run("git", "diff", "--name-only", f"{target_sha}...{shared_sha}").splitlines()
             if changed not in ([], [SETTINGS]):
                 raise ValueError("Unexpected files in the shared component branch")
             shared = run("git", "show", f"{shared_sha}:{SETTINGS}") + "\n"
-            # Only image pins may differ; preserve all other current main changes.
+            # Only image pins may differ; preserve all other current develop changes.
             normalized = shared
             for name in FIELDS:
-                normalized = replace_image(normalized, name, image(main, name))
-            base_sha = run("git", "merge-base", main_sha, shared_sha)
-            base = run("git", "show", f"{base_sha}:{SETTINGS}") + "\n"
-            normalized_base = base
+                normalized = replace_image(normalized, name, image(base_settings, name))
+            merge_base = run("git", "merge-base", target_sha, shared_sha)
+            merge_base_settings = run("git", "show", f"{merge_base}:{SETTINGS}") + "\n"
+            normalized_base = merge_base_settings
             for name in FIELDS:
-                normalized_base = replace_image(normalized_base, name, image(main, name))
-            if normalized not in (main, normalized_base):
+                normalized_base = replace_image(normalized_base, name, image(base_settings, name))
+            if normalized not in (base_settings, normalized_base):
                 raise ValueError("Unexpected non-image edits in the shared component branch")
-        result = merge_settings(main, shared, component, reference)
-        run("git", "checkout", "--detach", main_sha)
-        if result == main:
-            print("Component images are already present in main; no update PR needed.")
+        result = merge_settings(base_settings, shared, component, reference)
+        run("git", "checkout", "--detach", target_sha)
+        if result == base_settings:
+            print("Component images are already present in develop; no update PR needed.")
             return
         if shared_sha and result == shared:
-            base_sha = run("git", "merge-base", main_sha, shared_sha)
-            if base_sha == main_sha:
+            merge_base = run("git", "merge-base", target_sha, shared_sha)
+            if merge_base == target_sha:
                 ensure_pr()
                 return
         Path(SETTINGS).write_text(result, encoding="utf-8")
         validate_settings(result)
         run("git", "add", SETTINGS)
         tree = run("git", "write-tree")
-        # Keep main's tree and both parents so the shared ref advances without force-push.
-        parents = ["-p", main_sha]
-        if shared_sha and shared_sha != main_sha:
+        # Keep develop's tree and both parents so the shared ref advances without force-push.
+        parents = ["-p", target_sha]
+        if shared_sha and shared_sha != target_sha:
             parents += ["-p", shared_sha]
         commit = run("git", "-c", "user.name=github-actions[bot]",
                      "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                      "commit-tree", tree, *parents, "-m",
-                     f"fix: group verified component images ({component} {release_version})")
+                     f"feat: group verified component images ({component} {release_version})")
         run("git", "checkout", "--detach", commit)
-        latest_main = api(f"repos/{REPOSITORY}/git/ref/heads/main")["object"]["sha"]
-        if latest_main != main_sha:
-            print("Operator main advanced; retrying the grouped update.")
+        latest_target = api(
+            f"repos/{REPOSITORY}/git/ref/heads/{BASE_BRANCH}"
+        )["object"]["sha"]
+        if latest_target != target_sha:
+            print("Operator develop advanced; retrying the grouped update.")
             continue
         try:
             run("git", "push", "origin", f"{commit}:refs/heads/{BRANCH}")

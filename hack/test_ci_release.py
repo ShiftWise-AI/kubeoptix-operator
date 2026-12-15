@@ -18,13 +18,14 @@ SOURCE = "a" * 40
 
 class ReleaseTests(unittest.TestCase):
     def test_initial_version(self):
-        self.assertEqual(release.next_version([]), "1.0.0")
+        self.assertEqual(release.next_version([]), "1.1.0")
 
-    def test_patch_increment_uses_numeric_order(self):
-        self.assertEqual(release.next_version(["v1.0.9", "v1.0.10", "v0.9.99"]), "1.0.11")
+    def test_next_release_is_1_1_and_later_patch_versions_use_numeric_order(self):
+        self.assertEqual(release.next_version(["v1.0.9", "v1.0.28"]), "1.1.0")
+        self.assertEqual(release.next_version(["v1.1.9", "v1.1.10"]), "1.1.11")
 
     def test_ignores_non_release_tags(self):
-        self.assertEqual(release.next_version(["v1.0.5", "v2.0.0-rc1", "v01.0.9", "latest"]), "1.0.6")
+        self.assertEqual(release.next_version(["v1.1.5", "v2.0.0-rc1", "v01.0.9", "latest"]), "1.1.6")
 
     def test_increments_highest_major_and_minor(self):
         self.assertEqual(release.next_version(["v1.99.9", "v2.1.3"]), "2.1.4")
@@ -71,9 +72,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_reserves_next_tag(self):
         run, output = self.reserve(["v1.0.5"], {})
-        run.assert_any_call("git", "tag", "-a", "v1.0.6", SOURCE, "-m", f"Release-Source: {SOURCE}")
-        run.assert_any_call("git", "push", "origin", "refs/tags/v1.0.6")
-        self.assertIn("version=1.0.6\n", output)
+        run.assert_any_call("git", "tag", "-a", "v1.1.0", SOURCE, "-m", f"Release-Source: {SOURCE}")
+        run.assert_any_call("git", "push", "origin", "refs/tags/v1.1.0")
+        self.assertIn("version=1.1.0\n", output)
 
     def test_retry_reuses_reservation_without_pushing(self):
         run, output = self.reserve(["v1.0.6", "v1.0.7"], {"v1.0.6": f"Release-Source: {SOURCE}"})
@@ -112,10 +113,10 @@ class ReleaseTests(unittest.TestCase):
                     patch.object(release, "run", side_effect=command):
                 release.reserve(source)
                 release.reserve(source)
-            self.assertEqual(command("git", "tag", "--list"), "v1.0.5\nv1.0.6")
-            self.assertEqual(command("git", "rev-parse", "v1.0.6^{commit}"), source)
-            self.assertIn("refs/tags/v1.0.6", command("git", "ls-remote", "--tags", "origin"))
-            self.assertEqual(output.read_text().count("version=1.0.6\n"), 2)
+            self.assertEqual(command("git", "tag", "--list"), "v1.0.5\nv1.1.0")
+            self.assertEqual(command("git", "rev-parse", "v1.1.0^{commit}"), source)
+            self.assertIn("refs/tags/v1.1.0", command("git", "ls-remote", "--tags", "origin"))
+            self.assertEqual(output.read_text().count("version=1.1.0\n"), 2)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -195,7 +196,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.publish["env"]["COMPONENT_IMAGE_TAG"], "1.0.5")
 
     def test_all_release_images_support_reuse_and_provenance(self):
-        for kind, name in (("operator", "Operator"), ("bundle", "OLM bundle"), ("catalog", "OLM catalog")):
+        for kind, name in (("operator", "Operator"), ("bundle", "OLM bundle")):
             build = self.step(f"Build {name} image without publishing")
             self.assertEqual(build["if"], f"steps.existing.outputs.{kind} != 'true'")
             self.assertIn("org.opencontainers.image.revision=${{ steps.release.outputs.source }}",
@@ -237,10 +238,26 @@ class WorkflowTests(unittest.TestCase):
                            env=environment, capture_output=True, text=True, check=True)
             return log.read_text() if log.exists() else ""
 
-    def test_current_release_updates_both_aliases(self):
+    def test_current_release_updates_operator_alias_only(self):
         commands = self.run_alias_update(SOURCE, "v1.0.6")
         self.assertIn("push quay.io/parraes/shiftwise-operator:latest\n", commands)
-        self.assertIn("push quay.io/parraes/shiftwise-operator-catalog:stable\n", commands)
+        self.assertNotIn("shiftwise-operator-catalog", commands)
+
+    def test_catalog_and_community_are_manual_only(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        for name in ("publish-catalog.yml", "prepare-community.yml"):
+            workflow = yaml.load((workflows / name).read_text(), Loader=yaml.BaseLoader)
+            self.assertEqual(list(workflow["on"]), ["workflow_dispatch"])
+            job = next(iter(workflow["jobs"].values()))
+            self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+            self.assertIn("version", workflow["on"]["workflow_dispatch"]["inputs"])
+            for step in job["steps"]:
+                if "run" in step:
+                    subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
+        scripts = "\n".join(step.get("run", "") for step in self.publish["steps"])
+        self.assertNotIn("docker push quay.io/parraes/shiftwise-operator-catalog", scripts)
+        self.assertNotIn("Build OLM catalog image without publishing",
+                         [step.get("name") for step in self.publish["steps"]])
 
     def test_historical_source_does_not_update_aliases(self):
         self.assertEqual(self.run_alias_update("d" * 40, "v1.0.6"), "")

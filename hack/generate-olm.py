@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import argparse
 import json
 import os
 import shutil
@@ -322,5 +323,35 @@ def main() -> None:
     print(f"generated bundle and catalog for {CSV_NAME}")
 
 
+def generate_catalog_only(csv_path: Path) -> None:
+    csv_obj = load_yaml(csv_path)
+    if csv_obj["metadata"]["name"] != CSV_NAME or str(csv_obj["spec"]["version"]) != VERSION:
+        raise ValueError("Bundle CSV version does not match the selected release")
+    catalog_path = ROOT / "catalog/shiftwise-operator/catalog.yaml"
+    with catalog_path.open() as stream:
+        documents = list(yaml.safe_load_all(stream))
+    channels = [item for item in documents if item and item.get("schema") == "olm.channel"
+                and item.get("package") == PACKAGE and item.get("name") == "stable"]
+    if len(channels) != 1 or not channels[0].get("entries"):
+        raise ValueError("Published catalog must contain exactly one nonempty stable channel")
+    prefix = f"{PACKAGE}.v"
+    versions = []
+    for entry in channels[0]["entries"]:
+        if not entry["name"].startswith(prefix):
+            raise ValueError("Unexpected catalog entry")
+        versions.append(version_tuple(entry["name"][len(prefix):]))
+    if version_tuple(VERSION) <= max(versions):
+        raise ValueError("Selected version must be newer than the current stable catalog")
+    with catalog_path.open("w") as fh:
+        yaml.safe_dump_all(catalog(csv_obj), fh, sort_keys=False, width=10**9)
+    print(f"generated catalog for {CSV_NAME}")
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--catalog-only", type=Path, metavar="CSV")
+    args = parser.parse_args()
+    if args.catalog_only:
+        generate_catalog_only(args.catalog_only)
+    else:
+        main()

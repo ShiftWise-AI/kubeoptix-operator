@@ -106,6 +106,17 @@ chmod +x install-catalog.sh
 
 Catalog synchronization can take a few minutes. The helper is safe to rerun; if an existing subscription uses another catalog or installation configuration, manage it in the OpenShift Console.
 
+### Publishing catalogs
+
+The normal Operator release publishes the Operator and bundle images, but does not publish or update the Quay catalog. After that release succeeds, repository maintainers can run these workflows from `main` in GitHub Actions:
+
+The next newly reserved Operator version is `1.1.0`; later releases increment its patch number. A previously reserved release keeps its existing version.
+
+1. **Publish catalog to Quay manually**: enter the published version as complete semantic version (for example `1.1.0`). The workflow verifies the bundle against the release tag, preserves the existing catalog history, scans the catalog image, and advances `stable`. The existing `quay-release` environment and Quay credentials are required. The selected version must be newer than the existing stable catalog.
+2. **Prepare OpenShift community submission**: enter the same published version. Download the resulting artifact and copy its `operators/shiftwise-operator/<version>` directory into an up-to-date fork of [community-operators-prod](https://github.com/redhat-openshift-ecosystem/community-operators-prod). Commit with your own [DCO sign-off](https://redhat-openshift-ecosystem.github.io/operator-pipelines/users/contributing-prerequisites/) and open a PR manually. The workflow does not sign, open, or merge the PR. Community CI and review run before publication.
+
+The community artifact targets OpenShift 4.18 through 4.22 and uses the existing community stable channel and scorecard configuration. It includes a `release-config.yaml` for the community pipeline's subsequent catalog update. If the upstream catalog mapping changes, preparation stops for review instead of guessing. Community publication is independent of the private catalog workflow.
+
 ## Configuration
 
 Use the `ShiftWise` custom resource to configure shared storage and the time zone:

@@ -7,6 +7,11 @@ on:
         description: Published Operator version (complete semver, for example 1.1.0)
         required: true
         type: string
+      open_pull_request:
+        description: Create a DCO-signed commit and open a community pull request
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,10 +58,25 @@ jobs:
         run: |
           python hack/prepare-community.py --bundle "$RUNNER_TEMP/bundle" \
             --community community --destination "$RUNNER_TEMP/submission" --version "$VERSION"
-          echo "Download the artifact, copy it into a fresh community-operators-prod fork, sign the commit with DCO, and open a PR." >> "$GITHUB_STEP_SUMMARY"
-          echo "Community CI and review must pass; publication is not immediate." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: community-submission-${{ inputs.version }}
           path: ${{ runner.temp }}/submission/
           if-no-files-found: error
+      - name: Open community pull request
+        if: inputs.open_pull_request
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.COMMUNITY_PR_TOKEN }}
+          COMMUNITY_FORK_OWNER: ${{ vars.COMMUNITY_FORK_OWNER }}
+          COMMUNITY_DCO_NAME: ${{ vars.COMMUNITY_DCO_NAME }}
+          COMMUNITY_DCO_EMAIL: ${{ vars.COMMUNITY_DCO_EMAIL }}
+        run: bash hack/submit-community.sh
+      - name: Summarize community submission
+        env:
+          OPEN_PULL_REQUEST: ${{ inputs.open_pull_request }}
+        run: |
+          if [[ "$OPEN_PULL_REQUEST" != "true" ]]; then
+            echo "Download the artifact, copy it into a fresh community-operators-prod fork, sign the commit with DCO, and open a PR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Community CI and review must pass; publication is not immediate." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,94 @@
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+community = load("prepare_community", "prepare-community.py")
+olm = load("generate_olm", "generate-olm.py")
+
+
+def write(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(obj))
+
+
+class CommunityPreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        self.bundle = root / "bundle"
+        self.community = root / "community"
+        self.destination = root / "result"
+        package = self.community / "operators/shiftwise-operator"
+        write(package / "ci.yaml", {"fbc": {"enabled": True, "catalog_mapping": [{
+            "catalog_names": ["v4.18", "v4.19", "v4.20", "v4.21", "v4.22"],
+            "template_name": "v4.22.yaml", "type": "olm.template.basic"}]}})
+        write(package / "catalog-templates/v4.22.yaml", {"entries": [{
+            "schema": "olm.channel", "package": "shiftwise-operator", "name": "stable",
+            "entries": [{"name": "shiftwise-operator.v1.0.14"}]}]})
+        write(package / "1.0.14/tests/scorecard/config.yaml", {"kind": "Configuration"})
+        write(self.bundle / "metadata/annotations.yaml", {"annotations": {
+            "operators.operatorframework.io.bundle.package.v1": "shiftwise-operator"}})
+        write(self.bundle / "manifests/shiftwise-operator.v1.1.0.clusterserviceversion.yaml", {
+            "metadata": {"name": "shiftwise-operator.v1.1.0"}, "spec": {"version": "1.1.0"}})
+
+    def test_prepare_uses_community_head_and_selected_compatibility(self):
+        self.assertEqual(community.prepare(self.bundle, self.community, self.destination, "1.1.0"),
+                         "shiftwise-operator.v1.0.14")
+        output = self.destination / "operators/shiftwise-operator/1.1.0"
+        csv = yaml.safe_load(next((output / "manifests").glob("*.clusterserviceversion.yaml")).read_text())
+        self.assertEqual(csv["spec"]["replaces"], "shiftwise-operator.v1.0.14")
+        annotations = yaml.safe_load((output / "metadata/annotations.yaml").read_text())
+        self.assertEqual(annotations["annotations"]["com.redhat.openshift.versions"], "v4.18-v4.22")
+        config = yaml.safe_load((output / "release-config.yaml").read_text())
+        self.assertEqual(config["catalog_templates"][0]["replaces"], "shiftwise-operator.v1.0.14")
+        self.assertTrue((output / "tests/scorecard/config.yaml").exists())
+
+    def test_rejects_old_versions_and_mismatched_bundle(self):
+        for version in ("1.0.14", "1.1", "1.2.0"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                community.prepare(self.bundle, self.community, self.destination, version)
+
+    def test_rejects_changed_catalog_mapping(self):
+        path = self.community / "operators/shiftwise-operator/ci.yaml"
+        write(path, {"fbc": {"enabled": True, "catalog_mapping": []}})
+        with self.assertRaisesRegex(ValueError, "mapping changed"):
+            community.prepare(self.bundle, self.community, self.destination, "1.1.0")
+
+
+class ManualCatalogTests(unittest.TestCase):
+    def test_catalog_accepts_only_newer_matching_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog/shiftwise-operator/catalog.yaml"
+            csv = root / "bundle.csv"
+            write(catalog, {"schema": "olm.channel", "package": "shiftwise-operator",
+                            "name": "stable", "entries": [{"name": "shiftwise-operator.v1.0.14"}]})
+            write(csv, {"metadata": {"name": "shiftwise-operator.v1.1.0"}, "spec": {"version": "1.1.0"}})
+            with patch.object(olm, "ROOT", root), patch.object(olm, "VERSION", "1.1.0"), \
+                    patch.object(olm, "CSV_NAME", "shiftwise-operator.v1.1.0"), \
+                    patch.object(olm, "catalog", return_value=[{"schema": "olm.package"}]) as generate:
+                olm.generate_catalog_only(csv)
+                generate.assert_called_once()
+            write(catalog, {"schema": "olm.channel", "package": "shiftwise-operator",
+                            "name": "stable", "entries": [{"name": "shiftwise-operator.v1.1.0"}]})
+            with patch.object(olm, "ROOT", root), patch.object(olm, "VERSION", "1.1.0"), \
+                    patch.object(olm, "CSV_NAME", "shiftwise-operator.v1.1.0"):
+                with self.assertRaisesRegex(ValueError, "newer"):
+                    olm.generate_catalog_only(csv)
+
+
+if __name__ == "__main__":
+    unittest.main()

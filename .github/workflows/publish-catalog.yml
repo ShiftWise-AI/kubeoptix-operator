@@ -1,0 +1,126 @@
+name: Publish catalog to Quay manually
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Operator version (complete semver, for example 1.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: quay-release
+    concurrency:
+      group: operator-catalog-publication
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'PyYAML==6.0.3'
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
+      - name: Load verified bundle and current catalog
+        id: inputs
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Use a complete semantic version"; exit 1; }
+          source="$(git rev-parse --verify "refs/tags/v${VERSION}^{commit}")"
+          git merge-base --is-ancestor "$source" origin/main
+          bundle="quay.io/parraes/shiftwise-operator-bundle:v$VERSION"
+          docker pull "$bundle"
+          [[ "$(docker image inspect "$bundle" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" == "$VERSION" ]]
+          [[ "$(docker image inspect "$bundle" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$source" ]]
+          bundle_digest="$(docker buildx imagetools inspect "$bundle" --format '{{.Manifest.Digest}}')"
+          [[ "$bundle_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          catalog="quay.io/parraes/shiftwise-operator-catalog:stable"
+          base_digest="$(docker buildx imagetools inspect "$catalog" --format '{{.Manifest.Digest}}')"
+          [[ "$base_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$catalog@$base_digest"
+          bundle_container="$(docker create --entrypoint /not-executed "$bundle@$bundle_digest")"
+          catalog_container="$(docker create "$catalog@$base_digest")"
+          trap 'docker rm -f "$bundle_container" "$catalog_container" >/dev/null' EXIT
+          mkdir -p "$RUNNER_TEMP/bundle"
+          docker cp "$bundle_container:/manifests" "$RUNNER_TEMP/bundle/manifests"
+          docker cp "$catalog_container:/configs/shiftwise-operator/catalog.yaml" catalog/shiftwise-operator/catalog.yaml
+          echo "bundle_digest=$bundle_digest" >> "$GITHUB_OUTPUT"
+          echo "base_digest=$base_digest" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+      - name: Generate catalog from published bundle
+        env:
+          VERSION: ${{ inputs.version }}
+          BUNDLE_IMG: quay.io/parraes/shiftwise-operator-bundle:v${{ inputs.version }}@${{ steps.inputs.outputs.bundle_digest }}
+        run: |
+          python hack/generate-olm.py --catalog-only "$RUNNER_TEMP/bundle/manifests/shiftwise-operator.v${VERSION}.clusterserviceversion.yaml"
+      - name: Build or reuse versioned catalog
+        id: catalog
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE: ${{ steps.inputs.outputs.source }}
+          BUNDLE_DIGEST: ${{ steps.inputs.outputs.bundle_digest }}
+          BASE_DIGEST: ${{ steps.inputs.outputs.base_digest }}
+        run: |
+          image="quay.io/parraes/shiftwise-operator-catalog:v$VERSION"
+          if docker manifest inspect "$image" > /dev/null 2> "$RUNNER_TEMP/manifest-error"; then
+            docker pull "$image"
+            [[ "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$SOURCE" ]]
+            [[ "$(docker image inspect "$image" --format '{{index .Config.Labels "io.shiftwise.bundle.digest"}}')" == "$BUNDLE_DIGEST" ]]
+            [[ "$(docker image inspect "$image" --format '{{index .Config.Labels "io.shiftwise.catalog.base"}}')" == "$BASE_DIGEST" ]]
+            echo 'existing=true' >> "$GITHUB_OUTPUT"
+          elif grep -Eqi 'manifest unknown|no such manifest' "$RUNNER_TEMP/manifest-error"; then
+            docker build -f catalog.Dockerfile \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$SOURCE" \
+              --label "io.shiftwise.bundle.digest=$BUNDLE_DIGEST" \
+              --label "io.shiftwise.catalog.base=$BASE_DIGEST" -t "$image" .
+            echo 'existing=false' >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Cannot query Quay; refusing to overwrite the catalog"
+            exit 1
+          fi
+          user="$(docker image inspect "$image" --format '{{.Config.User}}')"
+          [[ -n "$user" && "${user%%:*}" != 0 && "${user%%:*}" != root ]]
+          docker run --rm --read-only "$image" validate /configs
+      - name: Scan catalog image
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        env:
+          TRIVY_IMAGE_CONFIG_SCANNERS: misconfig,secret
+        with:
+          version: v0.69.3
+          image-ref: quay.io/parraes/shiftwise-operator-catalog:v${{ inputs.version }}
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+      - name: Publish catalog and advance stable
+        env:
+          VERSION: ${{ inputs.version }}
+          BASE_DIGEST: ${{ steps.inputs.outputs.base_digest }}
+          EXISTING: ${{ steps.catalog.outputs.existing }}
+        run: |
+          image=quay.io/parraes/shiftwise-operator-catalog
+          if [[ "$EXISTING" != true ]]; then docker push "$image:v$VERSION"; fi
+          digest="$(docker buildx imagetools inspect "$image:v$VERSION" --format '{{.Manifest.Digest}}')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$image:v$VERSION@$digest"
+          [[ "$(docker buildx imagetools inspect "$image:stable" --format '{{.Manifest.Digest}}')" == "$BASE_DIGEST" ]] || { echo "::error::Stable catalog changed; retry after review"; exit 1; }
+          docker tag "$image:v$VERSION@$digest" "$image:stable"
+          docker push "$image:stable"
+          [[ "$(docker buildx imagetools inspect "$image:stable" --format '{{.Manifest.Digest}}')" == "$digest" ]]

@@ -16,8 +16,8 @@ def run(*args):
 def next_version(tags):
     versions = [tuple(map(int, tag[1:].split("."))) for tag in tags
                 if tag.startswith("v") and SEMVER.fullmatch(tag[1:])]
-    if not versions:
-        return "1.0.0"
+    if not versions or max(versions) < (1, 1, 0):
+        return "1.1.0"
     major, minor, patch = max(versions)
     return f"{major}.{minor}.{patch + 1}"
 

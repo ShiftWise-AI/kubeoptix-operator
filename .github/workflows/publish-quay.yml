@@ -165,7 +165,7 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           SOURCE: ${{ steps.release.outputs.source }}
         run: |
-          for kind in operator bundle catalog; do
+          for kind in operator bundle; do
             image=quay.io/parraes/shiftwise-operator
             tag="$VERSION"
             if [[ "$kind" != operator ]]; then
@@ -187,7 +187,7 @@ jobs:
             fi
           done
 
-      - name: Load published catalog history
+      - name: Load published catalog history for bundle generation
         id: catalog
         env:
           VERSION: ${{ steps.release.outputs.version }}
@@ -284,37 +284,17 @@ jobs:
             quay.io/parraes/shiftwise-operator-bundle:v${{ steps.release.outputs.version }}
             quay.io/parraes/shiftwise-operator-bundle:sha-${{ steps.release.outputs.source }}
 
-      - name: Build OLM catalog image without publishing
-        if: steps.existing.outputs.catalog != 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
-        with:
-          context: .
-          file: ./catalog.Dockerfile
-          push: false
-          load: true
-          labels: |
-            org.opencontainers.image.version=${{ steps.release.outputs.version }}
-            org.opencontainers.image.revision=${{ steps.release.outputs.source }}
-          tags: |
-            quay.io/parraes/shiftwise-operator-catalog:v${{ steps.release.outputs.version }}
-            quay.io/parraes/shiftwise-operator-catalog:sha-${{ steps.release.outputs.source }}
-
       - name: Require non-root executable images
         env:
           SOURCE: ${{ steps.release.outputs.source }}
         run: |
-          for image in shiftwise-operator shiftwise-operator-catalog; do
+          for image in shiftwise-operator; do
             user="$(docker image inspect "quay.io/parraes/$image:sha-$SOURCE" --format '{{.Config.User}}')"
             if [[ -z "$user" || "${user%%:*}" == '0' || "${user%%:*}" == 'root' ]]; then
               echo "::error::$image must declare a non-root USER."
               exit 1
             fi
           done
-
-      - name: Validate file-based OLM catalog
-        env:
-          IMAGE: quay.io/parraes/shiftwise-operator-catalog:sha-${{ steps.release.outputs.source }}
-        run: docker run --rm --read-only "$IMAGE" validate /configs
 
       - name: Scan Operator image and runtime configuration
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
@@ -338,18 +318,6 @@ jobs:
           exit-code: '1'
           ignore-unfixed: false
 
-      - name: Scan OLM catalog and runtime configuration
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
-        env:
-          TRIVY_IMAGE_CONFIG_SCANNERS: misconfig,secret
-        with:
-          version: v0.69.3
-          image-ref: quay.io/parraes/shiftwise-operator-catalog:sha-${{ steps.release.outputs.source }}
-          scanners: vuln,secret
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-          ignore-unfixed: false
-
       - name: Publish scanned immutable images and verify digests
         id: published
         env:
@@ -357,7 +325,7 @@ jobs:
           SOURCE: ${{ steps.release.outputs.source }}
           EXISTING: ${{ toJSON(steps.existing.outputs) }}
         run: |
-          for kind in operator bundle catalog; do
+          for kind in operator bundle; do
             image=quay.io/parraes/shiftwise-operator
             tag="$VERSION"
             if [[ "$kind" != operator ]]; then
@@ -380,20 +348,16 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           SOURCE: ${{ steps.release.outputs.source }}
           OPERATOR_DIGEST: ${{ steps.published.outputs.operator }}
-          CATALOG_DIGEST: ${{ steps.published.outputs.catalog }}
         run: |
           git fetch origin main --tags
           highest="$(git tag -l 'v*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -1)"
           if [[ "$(git rev-parse origin/main)" != "$SOURCE" || "$highest" != "v$VERSION" ]]; then
-            echo 'Historical release published; leaving latest and stable unchanged.'
+            echo 'Historical release published; leaving latest unchanged.'
             exit 0
           fi
           docker tag "quay.io/parraes/shiftwise-operator:$VERSION@$OPERATOR_DIGEST" quay.io/parraes/shiftwise-operator:latest
           docker push quay.io/parraes/shiftwise-operator:latest
           [[ "$(docker buildx imagetools inspect quay.io/parraes/shiftwise-operator:latest --format '{{.Manifest.Digest}}')" == "$OPERATOR_DIGEST" ]]
-          docker tag "quay.io/parraes/shiftwise-operator-catalog:v$VERSION@$CATALOG_DIGEST" quay.io/parraes/shiftwise-operator-catalog:stable
-          docker push quay.io/parraes/shiftwise-operator-catalog:stable
-          [[ "$(docker buildx imagetools inspect quay.io/parraes/shiftwise-operator-catalog:stable --format '{{.Manifest.Digest}}')" == "$CATALOG_DIGEST" ]]
 
   ci-required:
     if: always()

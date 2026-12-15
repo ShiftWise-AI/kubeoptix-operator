@@ -25,7 +25,7 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", s, ls); err != nil {
 		return err
 	}
-	if err := reconcileHarvesterSecretsReader(ctx, c, scheme, owner, s, ls); err != nil {
+	if err := reconcileHarvesterSecretsReader(ctx, c, scheme, s, ls); err != nil {
 		return err
 	}
 	if err := apply(ctx, c, scheme, owner, apiService(constants.HarvesterAPIService, s.Namespace, name, name, 8000, ls)); err != nil {
@@ -40,23 +40,23 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 	return apply(ctx, c, scheme, owner, harvesterSTS(s, ls))
 }
 
-func reconcileHarvesterSecretsReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings, ls map[string]string) error {
-	role := &rbacv1.Role{
-		ObjectMeta: objectMeta(constants.HarvesterSecretsRole, s.Namespace, ls),
+func reconcileHarvesterSecretsReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, s Settings, ls map[string]string) error {
+	role := &rbacv1.ClusterRole{
+		ObjectMeta: clusterMeta(constants.HarvesterSecretsRole, ls),
 		Rules: []rbacv1.PolicyRule{{
 			APIGroups: []string{""},
 			Resources: []string{"secrets"},
 			Verbs:     []string{"list"},
 		}},
 	}
-	if err := apply(ctx, c, scheme, owner, role); err != nil {
+	if err := apply(ctx, c, scheme, nil, role); err != nil {
 		return err
 	}
-	binding := &rbacv1.RoleBinding{
-		ObjectMeta: objectMeta(constants.HarvesterSecretsRole, s.Namespace, ls),
+	binding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: clusterMeta(constants.HarvesterSecretsRole, ls),
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: rbacv1.GroupName,
-			Kind:     "Role",
+			Kind:     "ClusterRole",
 			Name:     constants.HarvesterSecretsRole,
 		},
 		Subjects: []rbacv1.Subject{{
@@ -65,7 +65,7 @@ func reconcileHarvesterSecretsReader(ctx context.Context, c client.Client, schem
 			Namespace: s.Namespace,
 		}},
 	}
-	return apply(ctx, c, scheme, owner, binding)
+	return apply(ctx, c, scheme, nil, binding)
 }
 
 func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {

@@ -149,6 +149,8 @@ func ClusterScopedFor(s Settings) []client.Object {
 	if s.Harvester {
 		objs = append(objs,
 			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName + "-cluster-reader"}},
+			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterSecretsRole}},
+			&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterSecretsRole}},
 			&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName + "-max-replicas"}},
 			&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName + "-max-replicas-binding"}},
 		)

@@ -57,6 +57,7 @@ type ShiftWiseStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=sw,scope=Namespaced,categories=shiftwise
+// +kubebuilder:metadata:annotations="console.openshift.io/disable-creation=true"
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.readyComponents"
 // +kubebuilder:printcolumn:name="Storage",type=string,JSONPath=".spec.storage.size"

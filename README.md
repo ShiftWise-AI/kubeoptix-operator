@@ -132,6 +132,7 @@ An existing PVC is not converted when its access mode changes. To migrate a `Rea
 
 ## Usage & Examples
 
+The `ShiftWise` custom resource is intentionally not offered as a separate Software Catalog item.
 Create the sample resource from a local checkout after creating the `shiftwise-ai` project:
 
 ```bash

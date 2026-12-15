@@ -12,6 +12,12 @@ import (
 
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
+	"github.com/ShiftWise-AI/kubeoptix-operator/internal/operands"
+)
+
+const (
+	lockOwnerNamespace = "shiftwise.ai/owner-namespace"
+	lockOwnerName      = "shiftwise.ai/owner-name"
 )
 
 func (r *ShiftWiseReconciler) claimInstallation(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise) (string, error) {
@@ -26,29 +32,73 @@ func (r *ShiftWiseReconciler) claimInstallation(ctx context.Context, instance *s
 		}
 	}
 
+	if err := operands.ReconcileNamespace(operands.WithInstallation(ctx, instance.UID), r.Client, operands.FromCR(instance)); err != nil {
+		return "", fmt.Errorf("create installation namespace: %w", err)
+	}
 	lock := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name:      constants.InstallationLock,
 		Namespace: constants.DefaultNamespace,
+		Annotations: map[string]string{
+			constants.OwnerUIDAnnotation: string(instance.UID),
+			lockOwnerNamespace:           instance.Namespace,
+			lockOwnerName:                instance.Name,
+		},
 	}}
-	if err := controllerutil.SetControllerReference(instance, lock, r.Scheme); err != nil {
-		return "", fmt.Errorf("set installation lock owner: %w", err)
+	if instance.Namespace == lock.Namespace {
+		if err := controllerutil.SetControllerReference(instance, lock, r.Scheme); err != nil {
+			return "", fmt.Errorf("set installation lock owner: %w", err)
+		}
 	}
 	if err := r.Create(ctx, lock); err == nil {
 		return "", nil
 	} else if !apierrors.IsAlreadyExists(err) {
 		return "", fmt.Errorf("create installation lock: %w", err)
 	}
-	if err := r.reader().Get(ctx, client.ObjectKeyFromObject(lock), lock); err != nil {
+	existing := &corev1.ConfigMap{}
+	if err := r.reader().Get(ctx, client.ObjectKeyFromObject(lock), existing); err != nil {
 		return "", fmt.Errorf("read installation lock: %w", err)
 	}
-	owner := metav1.GetControllerOf(lock)
-	if owner == nil || owner.Kind != "ShiftWise" || owner.APIVersion != shiftwisev1alpha1.GroupVersion.String() {
+	lock = existing
+	ownerUID, ownerNamespace, ownerName := installationLockOwner(lock)
+	if ownerUID == "" {
 		return fmt.Sprintf("ConfigMap %s/%s is not a ShiftWise installation lock", lock.Namespace, lock.Name), nil
 	}
-	if owner.UID != instance.UID || !lock.DeletionTimestamp.IsZero() {
+	if ownerUID != string(instance.UID) {
+		if ownerNamespace != "" && ownerName != "" {
+			owner := &shiftwisev1alpha1.ShiftWise{}
+			err := r.reader().Get(ctx, client.ObjectKey{Namespace: ownerNamespace, Name: ownerName}, owner)
+			if apierrors.IsNotFound(err) || (err == nil && string(owner.UID) != ownerUID) {
+				uid := lock.UID
+				version := lock.ResourceVersion
+				if err := r.Delete(ctx, lock, &client.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &version}}); err != nil && !apierrors.IsNotFound(err) {
+					return "", fmt.Errorf("remove stale installation lock: %w", err)
+				}
+				return "waiting for stale installation lock removal", nil
+			}
+			if err != nil {
+				return "", fmt.Errorf("read installation lock owner: %w", err)
+			}
+		}
+		return "another ShiftWise installation holds the installation lock", nil
+	}
+	if !lock.DeletionTimestamp.IsZero() {
 		return "another ShiftWise installation holds the installation lock", nil
 	}
 	return "", nil
+}
+
+func installationLockOwner(lock *corev1.ConfigMap) (string, string, string) {
+	if owner := metav1.GetControllerOf(lock); owner != nil {
+		if owner.Kind == "ShiftWise" && owner.APIVersion == shiftwisev1alpha1.GroupVersion.String() {
+			return string(owner.UID), lock.Namespace, owner.Name
+		}
+		return "", "", ""
+	}
+	annotations := lock.GetAnnotations()
+	if annotations[lockOwnerNamespace] == "" || annotations[lockOwnerName] == "" {
+		return "", "", ""
+	}
+	return annotations[constants.OwnerUIDAnnotation], annotations[lockOwnerNamespace], annotations[lockOwnerName]
 }
 
 func (r *ShiftWiseReconciler) releaseInstallation(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise) (bool, error) {
@@ -59,13 +109,14 @@ func (r *ShiftWiseReconciler) releaseInstallation(ctx context.Context, instance 
 	} else if err != nil {
 		return false, fmt.Errorf("read installation lock during cleanup: %w", err)
 	}
-	owner := metav1.GetControllerOf(lock)
-	if owner == nil || owner.UID != instance.UID {
+	ownerUID, ownerNamespace, ownerName := installationLockOwner(lock)
+	if ownerUID != string(instance.UID) || ownerNamespace != instance.Namespace || ownerName != instance.Name {
 		return true, nil
 	}
 	if lock.DeletionTimestamp.IsZero() {
 		uid := lock.UID
-		if err := r.Delete(ctx, lock, &client.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) {
+		version := lock.ResourceVersion
+		if err := r.Delete(ctx, lock, &client.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &version}}); err != nil && !apierrors.IsNotFound(err) {
 			return false, fmt.Errorf("delete installation lock: %w", err)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -169,8 +170,8 @@ func TestReconcileSharedPVCAccessModes(t *testing.T) {
 		accessModes []string
 		want        corev1.PersistentVolumeAccessMode
 	}{
-		{name: "default", want: corev1.ReadWriteMany},
-		{name: "explicit", accessModes: []string{string(corev1.ReadWriteOnce)}, want: corev1.ReadWriteOnce},
+		{name: "explicit RWX", accessModes: []string{string(corev1.ReadWriteMany)}, want: corev1.ReadWriteMany},
+		{name: "explicit RWO", accessModes: []string{string(corev1.ReadWriteOnce)}, want: corev1.ReadWriteOnce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sw := newShiftWise()
@@ -191,6 +192,81 @@ func TestReconcileSharedPVCAccessModes(t *testing.T) {
 	}
 }
 
+func TestReconcileSharedPVCAutomaticAccessMode(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		support string
+		want    corev1.PersistentVolumeAccessMode
+		wantErr bool
+	}{
+		{name: "RWX supported", support: "true", want: corev1.ReadWriteMany},
+		{name: "RWX unsupported", support: "false", want: corev1.ReadWriteOnce},
+		{name: "unknown", wantErr: true},
+		{name: "invalid annotation", support: "yes", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			class := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "default", Annotations: map[string]string{
+				"storageclass.kubernetes.io/is-default-class": "true",
+				"shiftwise.ai/rwx-supported":                  tc.support,
+			}}}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(class).Build()
+			sw := newShiftWise()
+			sw.Spec.Storage.AccessModes = nil
+			s := FromCR(sw)
+			err := reconcileSharedPVC(ctx, c, scheme, nil, s)
+			pvc := &corev1.PersistentVolumeClaim{}
+			getErr := c.Get(ctx, client.ObjectKey{Name: s.ClaimName, Namespace: s.Namespace}, pvc)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "spec.storage.accessModes") || !apierrors.IsNotFound(getErr) {
+					t.Fatalf("unknown capability should block creation: err=%v get=%v", err, getErr)
+				}
+				return
+			}
+			if err != nil || getErr != nil {
+				t.Fatalf("create PVC: %v, get: %v", err, getErr)
+			}
+			if len(pvc.Spec.AccessModes) != 1 || pvc.Spec.AccessModes[0] != tc.want || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != class.Name {
+				t.Fatalf("unexpected PVC spec: %+v", pvc.Spec)
+			}
+		})
+	}
+}
+
+func TestSelectedStorageClass(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	older := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{
+		Name: "older", CreationTimestamp: metav1.Unix(1, 0),
+		Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"},
+	}}
+	newer := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{
+		Name: "newer", CreationTimestamp: metav1.Unix(2, 0),
+		Annotations: map[string]string{"storageclass.beta.kubernetes.io/is-default-class": "true"},
+	}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(older, newer).Build()
+	for _, tc := range []struct{ requested, want string }{{"", "newer"}, {"older", "older"}} {
+		class, err := selectedStorageClass(ctx, c, tc.requested)
+		if err != nil || class.Name != tc.want {
+			t.Fatalf("select %q: class=%v err=%v, want %q", tc.requested, class, err, tc.want)
+		}
+	}
+	if _, err := selectedStorageClass(ctx, c, "missing"); err == nil {
+		t.Fatal("expected error for missing explicit StorageClass")
+	}
+	empty := fake.NewClientBuilder().WithScheme(scheme).Build()
+	if _, err := selectedStorageClass(ctx, empty, ""); err == nil {
+		t.Fatal("expected error when no default StorageClass exists")
+	}
+}
+
 func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -200,6 +276,7 @@ func TestReconcileSharedPVCPreservesExistingClaim(t *testing.T) {
 	sw := newShiftWise()
 	sw.Spec.Storage.ExistingClaim = "existing-data"
 	sw.Spec.Storage.Size = "invalid"
+	sw.Spec.Storage.AccessModes = nil
 	s := FromCR(sw)
 	existing := &corev1.PersistentVolumeClaim{ObjectMeta: objectMeta(s.ClaimName, s.Namespace, nil)}
 	existing.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}

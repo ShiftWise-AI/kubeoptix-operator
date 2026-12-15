@@ -70,20 +70,38 @@ class CommunityPreparationTests(unittest.TestCase):
 
 
 class ManualCatalogTests(unittest.TestCase):
-    def test_generated_csv_hides_resource_from_console_catalog_but_keeps_ownership(self):
+    def test_generated_csv_exposes_shiftwise_for_creation(self):
         csv = olm.csv()
         owned = csv["spec"]["customresourcedefinitions"]["owned"]
-        hidden = json.loads(csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"])
-        self.assertIn("shiftwises.shiftwise.ai", hidden)
+        annotations = csv["metadata"]["annotations"]
+        hidden = json.loads(annotations.get("operators.operatorframework.io/internal-objects", "[]"))
+        self.assertNotIn("shiftwises.shiftwise.ai", hidden)
         self.assertTrue(any(crd["name"] == "shiftwises.shiftwise.ai" for crd in owned))
+        examples = json.loads(annotations["alm-examples"])
+        self.assertTrue(any(example["apiVersion"] == "shiftwise.ai/v1alpha1"
+                            and example["kind"] == "ShiftWise" for example in examples))
+        crd = olm.load_yaml(olm.ROOT / "config/crd/bases/shiftwise.ai_shiftwises.yaml")
+        self.assertNotEqual(crd["metadata"].get("annotations", {}).get("console.openshift.io/disable-creation"),
+                            "true")
         current_bundle = next(
             doc for doc in olm.catalog(csv)
             if doc.get("schema") == "olm.bundle" and doc.get("name") == olm.CSV_NAME
         )
         metadata = next(prop["value"] for prop in current_bundle["properties"]
                         if prop["type"] == "olm.csv.metadata")
-        self.assertEqual(metadata["annotations"]["operators.operatorframework.io/internal-objects"],
-                         csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"])
+        self.assertEqual(metadata["annotations"], annotations)
+        self.assertEqual(metadata["crdDescriptions"]["owned"], owned)
+
+    def test_catalog_includes_maintainer_and_portal(self):
+        csv = olm.csv()
+        bundle = next(doc for doc in olm.catalog(csv)
+                      if doc.get("schema") == "olm.bundle" and doc.get("name") == olm.CSV_NAME)
+        metadata = next(prop["value"] for prop in bundle["properties"]
+                        if prop["type"] == "olm.csv.metadata")
+        self.assertIn({"name": "KubeOptix-AI"}, csv["spec"]["maintainers"])
+        self.assertIn({"name": "KubeOptix-AI", "url": "https://kuboptix.ai"}, csv["spec"]["links"])
+        self.assertEqual(metadata["maintainers"], csv["spec"]["maintainers"])
+        self.assertEqual(metadata["links"], csv["spec"]["links"])
 
     def test_catalog_accepts_only_newer_matching_bundle(self):
         with tempfile.TemporaryDirectory() as directory:

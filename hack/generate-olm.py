@@ -117,7 +117,6 @@ def csv() -> dict:
                 "containerImage": OPERATOR_IMG,
                 "createdAt": "2026-08-31T00:00:00Z",
                 "description": "ShiftWise operator that reconciles the KubeOptix platform on OpenShift.",
-                "operators.operatorframework.io/internal-objects": json.dumps(["shiftwises.shiftwise.ai"]),
                 "operators.operatorframework.io/suggested-namespace": "shiftwise-ai",
                 "repository": "https://github.com/ShiftWise-AI/kubeoptix-operator",
                 "support": "ShiftWise AI",
@@ -136,7 +135,7 @@ def csv() -> dict:
                 "e PostgreSQL)."
             ),
             "keywords": ["shiftwise", "kubeoptix", "openshift", "kubernetes", "aiops"],
-            "maintainers": [{"name": "ShiftWise AI"}],
+            "maintainers": [{"name": "KubeOptix-AI"}],
             "provider": {"name": "ShiftWise AI"},
             "maturity": "alpha",
             "minKubeVersion": "1.26.0",
@@ -145,7 +144,11 @@ def csv() -> dict:
                 {
                     "name": "ShiftWise Operator",
                     "url": "https://github.com/ShiftWise-AI/kubeoptix-operator",
-                }
+                },
+                {
+                    "name": "KubeOptix-AI",
+                    "url": "https://kuboptix.ai",
+                },
             ],
             "icon": [icon()],
             "installModes": [

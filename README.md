@@ -29,7 +29,7 @@
 
 ShiftWise Operator manages the KubeOptix platform on OpenShift. It reconciles a `ShiftWise` custom resource and installs the collection, analysis, dashboard, reporting, configuration, and database components into the `shiftwise-ai` project.
 
-The Operator is distributed through the ShiftWise Operator Catalog. The standard installation path is OpenShift OperatorHub; a command-line helper can register the catalog and create its subscription.
+The Operator is distributed through the ShiftWise Operator Catalog. The standard installation path is OpenShift OperatorHub; a command-line helper can register the catalog.
 
 ## Key Features
 
@@ -76,7 +76,7 @@ flowchart LR
 ## Prerequisites
 
 - OpenShift 4.x with the default cluster-wide OperatorGroup in `openshift-operators`.
-- Cluster permissions to register a `CatalogSource`, create an OLM subscription, and inspect subscriptions across the cluster.
+- Cluster permissions to register and read a `CatalogSource` in `openshift-marketplace`, and to install the Operator separately through OperatorHub.
 - A default StorageClass supporting the desired PVC access mode, or an explicitly configured storage class.
 - For development: Go 1.26 or later, as specified by `go.mod`.
 - `oc` and `curl` for command-line catalog installation.
@@ -87,16 +87,16 @@ flowchart LR
 
 1. Open the OpenShift Console and switch to the **Administrator** perspective.
 2. Select **Operators → OperatorHub**.
-3. Search for **ShiftWise Operator**, select it, and install with the default options.
+3. Search for **ShiftWise Operator**, select the entry from **ShiftWise Operator Catalog**, and install with the default options.
 4. Wait for it to appear under **Operators → Installed Operators**.
-5. Create or select the `shiftwise-ai` project and create a **ShiftWise** instance using the sample YAML below.
+5. Create or select the `shiftwise-ai` project. Open **ShiftWise Operator** under **Installed Operators** and create a **ShiftWise** instance from its provided APIs.
 6. Wait for the instance status to become **Ready**, then open the Dashboard Route.
 
 The catalog must be registered before the Operator is discoverable in OperatorHub. If it is not already available, use the alternative below.
 
 ### Register the catalog from the command line
 
-The helper registers the catalog and creates an OLM subscription to the `stable` channel:
+The helper only registers the catalog; it does not install the Operator or create a subscription:
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/ShiftWise-AI/kubeoptix-operator/main/hack/install-catalog.sh
@@ -104,7 +104,7 @@ chmod +x install-catalog.sh
 ./install-catalog.sh
 ```
 
-Catalog synchronization can take a few minutes. The helper is safe to rerun; if an existing subscription uses another catalog or installation configuration, manage it in the OpenShift Console.
+Catalog synchronization can take a few minutes. The helper is safe to rerun and does not change existing subscriptions; those configured for automatic updates may still update when the catalog changes. After it completes, install the Operator separately from OperatorHub.
 
 ### Publishing catalogs
 
@@ -143,8 +143,7 @@ An existing PVC is not converted when its access mode changes. To migrate a `Rea
 
 ## Usage & Examples
 
-The `ShiftWise` custom resource is hidden from the Software Catalog and the Operator's provided APIs list. The CRD remains managed by OLM.
-Create the sample resource from a local checkout after creating the `shiftwise-ai` project:
+Alternatively, create the sample resource from a local checkout after creating the `shiftwise-ai` project:
 
 ```bash
 oc apply -f config/samples/shiftwise.ai_v1alpha1_shiftwise.yaml
@@ -152,7 +151,7 @@ oc get shiftwise shiftwise -n shiftwise-ai
 oc get route kubeoptix-dashboard -n shiftwise-ai
 ```
 
-For a command-line catalog installation, inspect the subscription:
+After installing the Operator, inspect its subscription:
 
 ```bash
 oc get subscriptions -n openshift-operators

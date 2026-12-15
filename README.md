@@ -117,6 +117,8 @@ The first release in the current series was `1.1.0`; later releases increment it
 
 The community artifact targets OpenShift 4.18 through 4.22 and uses the existing community stable channel and scorecard configuration. It includes a `release-config.yaml` for the community pipeline's subsequent catalog update. If the upstream catalog mapping changes, preparation stops for review instead of guessing. Community publication is independent of the private catalog workflow.
 
+If catalog history must be recovered, the private catalog workflow accepts the digest of an older image from the same catalog repository. It merges that image's stable-channel history with the current catalog before publishing.
+
 ## Configuration
 
 Use the `ShiftWise` custom resource to configure shared storage and the time zone:

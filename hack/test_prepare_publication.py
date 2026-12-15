@@ -85,6 +85,56 @@ class ManualCatalogTests(unittest.TestCase):
         self.assertEqual(metadata["annotations"]["operators.operatorframework.io/internal-objects"],
                          csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"])
 
+    def test_catalog_retains_current_and_recovered_history(self):
+        csv_obj = olm.csv()
+        csv_obj["metadata"]["name"] = "shiftwise-operator.v1.1.5"
+        csv_obj["spec"]["version"] = "1.1.5"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "catalog/shiftwise-operator/catalog.yaml"
+            csv_path = root / "bundle.csv"
+            history = root / "history.yaml"
+            path.parent.mkdir(parents=True)
+
+            def catalog_documents(version):
+                name = f"shiftwise-operator.v{version}"
+                return [
+                    {"schema": "olm.channel", "package": "shiftwise-operator",
+                     "name": "stable", "entries": [{"name": name}]},
+                    {"schema": "olm.bundle", "package": "shiftwise-operator",
+                     "name": name, "image": f"example.com/bundle:v{version}"},
+                ]
+
+            path.write_text(yaml.safe_dump_all(catalog_documents("1.1.3")))
+            history.write_text(yaml.safe_dump_all(catalog_documents("1.0.14")))
+            write(csv_path, csv_obj)
+            with patch.object(olm, "ROOT", root), patch.object(olm, "VERSION", "1.1.5"), \
+                    patch.object(olm, "CSV_NAME", "shiftwise-operator.v1.1.5"):
+                olm.generate_catalog_only(csv_path)
+                docs = list(yaml.safe_load_all(path.read_text()))
+                channel = next(doc for doc in docs if doc["schema"] == "olm.channel")
+                self.assertEqual([entry["name"] for entry in channel["entries"]],
+                                 ["shiftwise-operator.v1.1.5", "shiftwise-operator.v1.1.3"])
+                path.write_text(yaml.safe_dump_all(catalog_documents("1.1.3")))
+                olm.generate_catalog_only(csv_path, history)
+            docs = list(yaml.safe_load_all(path.read_text()))
+            channel = next(doc for doc in docs if doc["schema"] == "olm.channel")
+            self.assertEqual(channel["entries"], [
+                {"name": "shiftwise-operator.v1.1.5", "replaces": "shiftwise-operator.v1.1.3"},
+                {"name": "shiftwise-operator.v1.1.3", "replaces": "shiftwise-operator.v1.0.14"},
+                {"name": "shiftwise-operator.v1.0.14"},
+            ])
+            self.assertEqual({doc["name"] for doc in docs if doc["schema"] == "olm.bundle"},
+                             {"shiftwise-operator.v1.0.14", "shiftwise-operator.v1.1.3",
+                              "shiftwise-operator.v1.1.5"})
+            path.write_text(yaml.safe_dump_all(catalog_documents("1.1.3")))
+            history.write_text(yaml.safe_dump_all(catalog_documents("1.0.14")[:1]))
+            with patch.object(olm, "ROOT", root), patch.object(olm, "VERSION", "1.1.5"), \
+                    patch.object(olm, "CSV_NAME", "shiftwise-operator.v1.1.5"):
+                with self.assertRaisesRegex(ValueError, "complete stable channel"):
+                    olm.generate_catalog_only(csv_path, history)
+            self.assertEqual(len(list(yaml.safe_load_all(path.read_text()))), 2)
+
     def test_catalog_accepts_only_newer_matching_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

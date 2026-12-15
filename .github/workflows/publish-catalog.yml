@@ -7,6 +7,10 @@ on:
         description: Published Operator version (complete semver, for example 1.1.0)
         required: true
         type: string
+      history_digest:
+        description: Optional digest of an older ShiftWise catalog to restore missing history
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -67,8 +71,18 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           BUNDLE_IMG: quay.io/parraes/shiftwise-operator-bundle:v${{ inputs.version }}@${{ steps.inputs.outputs.bundle_digest }}
+          HISTORY_DIGEST: ${{ inputs.history_digest }}
         run: |
-          python hack/generate-olm.py --catalog-only "$RUNNER_TEMP/bundle/manifests/shiftwise-operator.v${VERSION}.clusterserviceversion.yaml"
+          history=()
+          if [[ -n "$HISTORY_DIGEST" ]]; then
+            [[ "$HISTORY_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Invalid history digest"; exit 1; }
+            docker pull "quay.io/parraes/shiftwise-operator-catalog@$HISTORY_DIGEST"
+            container="$(docker create "quay.io/parraes/shiftwise-operator-catalog@$HISTORY_DIGEST")"
+            trap 'docker rm -f "$container" >/dev/null' EXIT
+            docker cp "$container:/configs/shiftwise-operator/catalog.yaml" "$RUNNER_TEMP/history.yaml"
+            history=(--history "$RUNNER_TEMP/history.yaml")
+          fi
+          python hack/generate-olm.py --catalog-only "$RUNNER_TEMP/bundle/manifests/shiftwise-operator.v${VERSION}.clusterserviceversion.yaml" "${history[@]}"
       - name: Build or reuse versioned catalog
         id: catalog
         env:

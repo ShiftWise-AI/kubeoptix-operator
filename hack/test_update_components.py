@@ -81,8 +81,10 @@ class UpdateTests(unittest.TestCase):
 
     def test_pr_creation_race_is_recovered_but_permission_errors_are_not_hidden(self):
         failure = subprocess.CalledProcessError(1, ["gh", "api"])
-        with patch.object(updater, "api", side_effect=[[], failure, [{"number": 1}]]):
+        with patch.object(updater, "api", side_effect=[[], failure, [{"number": 1}]]) as api_mock:
             updater.ensure_pr()
+        self.assertIn("base=develop", api_mock.call_args_list[0].args[0])
+        self.assertEqual(api_mock.call_args_list[1].args[2]["base"], "develop")
         with patch.object(updater, "api", side_effect=[[], failure, []]):
             with self.assertRaises(subprocess.CalledProcessError):
                 updater.ensure_pr()
@@ -98,7 +100,7 @@ class GitUpdateTests(unittest.TestCase):
         self.first = root / "first"
         self.second = root / "second"
         subprocess.run(["git", "init", "--bare", "--quiet", str(self.remote)], check=True)
-        subprocess.run(["git", "init", "--quiet", "-b", "main", str(self.first)], check=True)
+        subprocess.run(["git", "init", "--quiet", "-b", "develop", str(self.first)], check=True)
         os.chdir(self.first)
         self.addCleanup(os.chdir, self.previous)
         self.command = updater.run
@@ -109,11 +111,11 @@ class GitUpdateTests(unittest.TestCase):
         path.write_text(settings(), encoding="utf-8")
         Path("README.md").write_text("initial\n", encoding="utf-8")
         self.command("git", "add", ".")
-        self.command("git", "commit", "-qm", "Initial main")
+        self.command("git", "commit", "-qm", "Initial develop")
         self.command("git", "remote", "add", "origin", str(self.remote))
-        self.command("git", "push", "--quiet", "origin", "main")
+        self.command("git", "push", "--quiet", "origin", "develop")
         subprocess.run(
-            ["git", "clone", "--quiet", "--branch", "main", str(self.remote), str(self.second)],
+            ["git", "clone", "--quiet", "--branch", "develop", str(self.remote), str(self.second)],
             check=True,
         )
         self.prs = []
@@ -125,8 +127,8 @@ class GitUpdateTests(unittest.TestCase):
         self.addCleanup(self.validation.stop)
 
     def api(self, path, method="GET", payload=None):
-        if "/git/ref/heads/main" in path:
-            return {"object": {"sha": self.command("git", "ls-remote", "origin", "main").split()[0]}}
+        if "/git/ref/heads/develop" in path:
+            return {"object": {"sha": self.command("git", "ls-remote", "origin", "develop").split()[0]}}
         if method == "POST":
             self.prs.append(payload)
             return {"number": 1}
@@ -148,32 +150,33 @@ class GitUpdateTests(unittest.TestCase):
         self.update("reporter")
         self.assertEqual(updater.remote_head(), before)
         self.assertEqual(len(self.prs), 1)
-        self.assertEqual(self.prs[0]["head"], "fix/components")
+        self.assertEqual(self.prs[0]["head"], "feature/components")
+        self.assertEqual(self.prs[0]["base"], "develop")
         self.assertEqual(updater.image(self.remote_settings(), "analyzer"), pin("analyzer"))
         self.assertEqual(updater.image(self.remote_settings(), "reporter"), pin("reporter"))
         self.assertEqual(
-            self.command("git", "diff", "--name-only", "origin/main...FETCH_HEAD"),
+            self.command("git", "diff", "--name-only", "origin/develop...FETCH_HEAD"),
             updater.SETTINGS,
         )
 
-    def test_main_advance_keeps_base_changes_and_pending_pins(self):
+    def test_develop_advance_keeps_base_changes_and_pending_pins(self):
         self.update("analyzer")
         os.chdir(self.second)
         self.command("git", "config", "user.name", "Pipeline test")
         self.command("git", "config", "user.email", "pipeline@example.invalid")
-        Path("README.md").write_text("new main\n", encoding="utf-8")
+        Path("README.md").write_text("new develop\n", encoding="utf-8")
         path = Path(updater.SETTINGS)
-        path.write_text(path.read_text() + "// main update\n", encoding="utf-8")
+        path.write_text(path.read_text() + "// develop update\n", encoding="utf-8")
         self.command("git", "add", ".")
-        self.command("git", "commit", "-qm", "Advance main")
-        self.command("git", "push", "--quiet", "origin", "main")
+        self.command("git", "commit", "-qm", "Advance develop")
+        self.command("git", "push", "--quiet", "origin", "develop")
         os.chdir(self.first)
         self.update("reporter")
         shared = self.remote_settings()
-        self.assertIn("// main update", shared)
+        self.assertIn("// develop update", shared)
         self.assertEqual(updater.image(shared, "analyzer"), pin("analyzer"))
-        self.assertEqual(self.command("git", "show", "FETCH_HEAD:README.md"), "new main")
-        self.command("git", "merge-base", "--is-ancestor", "origin/main", "FETCH_HEAD")
+        self.assertEqual(self.command("git", "show", "FETCH_HEAD:README.md"), "new develop")
+        self.command("git", "merge-base", "--is-ancestor", "origin/develop", "FETCH_HEAD")
 
     def test_concurrent_writers_retry_without_losing_either_pin(self):
         interrupted = False
@@ -216,7 +219,7 @@ class GitUpdateTests(unittest.TestCase):
         self.assertEqual(self.prs, [])
         self.assertIsNone(updater.remote_head())
 
-    def test_moving_main_exhausts_six_attempts_without_publishing(self):
+    def test_moving_develop_exhausts_six_attempts_without_publishing(self):
         with patch.object(updater, "api", return_value={"object": {"sha": "b" * 40}}):
             with self.assertRaisesRegex(RuntimeError, "retry limit"):
                 self.update("analyzer")
@@ -224,9 +227,9 @@ class GitUpdateTests(unittest.TestCase):
         self.assertEqual(self.prs, [])
         self.assertIsNone(updater.remote_head())
 
-    def test_merged_branch_is_reused_without_reverting_main(self):
+    def test_merged_branch_is_reused_without_reverting_develop(self):
         self.update("analyzer")
-        self.command("git", "push", "--quiet", "origin", "HEAD:main")
+        self.command("git", "push", "--quiet", "origin", "HEAD:develop")
         self.prs.clear()
         self.update("analyzer")
         self.assertEqual(self.prs, [])

@@ -161,10 +161,13 @@ After installing the Operator, inspect its subscription:
 oc get subscriptions -n openshift-operators
 ```
 
-The Operator manages the `harvester-secrets-reader` Role and RoleBinding in
-`shiftwise-ai`, granting the shared `shiftwisea-ai-user` service account only the
-`list` verb on Secrets in that namespace. This supplements the existing
-`cluster-reader` binding; it does not grant Secret access in other namespaces.
+The Operator binds the `cluster-reader` role and manages the
+`harvester-secrets-reader` ClusterRole and ClusterRoleBinding for the shared
+`shiftwisea-ai-user` service account. The latter grants `list` on Secrets in all
+namespaces for certificate collection. Listing Secrets exposes their full values
+to this service account, which is also used by the reporter. Installations
+upgraded from a previous version retain the old namespace-scoped Role and
+RoleBinding until the ShiftWise instance is removed.
 
 Only one ShiftWise installation can run in a cluster. The instance can be created
 in any namespace watched by the Operator; components run in `shiftwise-ai`.

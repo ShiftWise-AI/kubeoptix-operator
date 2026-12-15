@@ -102,6 +102,8 @@ func TestCleanupRemovesLegacyAndIndirectResources(t *testing.T) {
 		&corev1.Secret{ObjectMeta: legacyMeta(constants.PostgresSecretName, ns)},
 		&corev1.ServiceAccount{ObjectMeta: legacyMeta(constants.SharedServiceAccount, ns)},
 		&rbacv1.ClusterRoleBinding{ObjectMeta: legacyMeta(constants.HarvesterName+"-cluster-reader", "")},
+		&rbacv1.ClusterRole{ObjectMeta: legacyMeta(constants.HarvesterSecretsRole, "")},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: legacyMeta(constants.HarvesterSecretsRole, "")},
 		&rbacv1.Role{ObjectMeta: legacyMeta(constants.HarvesterSecretsRole, ns)},
 		&rbacv1.RoleBinding{ObjectMeta: legacyMeta(constants.HarvesterSecretsRole, ns)},
 		&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: legacyMeta(constants.AnalyzerName+"-max-replicas", "")},

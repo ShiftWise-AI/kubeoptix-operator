@@ -34,6 +34,7 @@ type ShiftWiseReconciler struct {
 // +kubebuilder:rbac:groups=shiftwise.ai,resources=shiftwises/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services;serviceaccounts;secrets;configmaps;persistentvolumeclaims;events;pods,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets;replicasets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings;roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames=cluster-reader,verbs=bind
@@ -82,13 +83,10 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
-	if instance.Namespace != constants.DefaultNamespace {
-		return r.rejectInstallation(ctx, instance, fmt.Sprintf("ShiftWise instances must be created in namespace %s", constants.DefaultNamespace))
-	}
-
 	blocked, err := r.claimInstallation(ctx, instance)
 	if err != nil {
-		return ctrl.Result{}, err
+		statusErr := r.patchStatus(ctx, instance, "Error", "0/0", err.Error())
+		return ctrl.Result{}, errors.Join(err, statusErr)
 	}
 	if blocked != "" {
 		return r.rejectInstallation(ctx, instance, blocked)

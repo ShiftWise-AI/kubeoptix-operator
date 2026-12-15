@@ -2,11 +2,9 @@ apiVersion: shiftwise.ai/v1alpha1
 kind: ShiftWise
 metadata:
   name: shiftwise
-  namespace: shiftwise-ai
+  namespace: openshift-operators
 spec:
   timeZone: America/Sao_Paulo
   storage:
     name: harvester-app-data
     size: 10Gi
-    accessModes:
-      - ReadWriteMany

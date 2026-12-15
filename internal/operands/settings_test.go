@@ -147,5 +147,8 @@ func TestRandomAlphanum(t *testing.T) {
 func newShiftWise() *shiftwisev1alpha1.ShiftWise {
 	return &shiftwisev1alpha1.ShiftWise{
 		ObjectMeta: metav1.ObjectMeta{Name: "shiftwise", Namespace: "shiftwise-ai"},
+		Spec: shiftwisev1alpha1.ShiftWiseSpec{
+			Storage: shiftwisev1alpha1.StorageSpec{AccessModes: []string{"ReadWriteMany"}},
+		},
 	}
 }

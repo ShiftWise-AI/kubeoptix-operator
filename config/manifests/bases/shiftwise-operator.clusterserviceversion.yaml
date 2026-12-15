@@ -4,7 +4,7 @@ metadata:
   name: shiftwise-operator.v1.0.2
   namespace: placeholder
   annotations:
-    alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteMany\"\n        ]\n      }\n    }\n  }\n]"
+    alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"openshift-operators\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\"\n      }\n    }\n  }\n]"
     capabilities: Basic Install
     categories: AI/Machine Learning,OpenShift Optional
     containerImage: quay.io/parraes/shiftwise-operator:1.0.2
@@ -112,6 +112,14 @@ spec:
           - update
           - patch
           - delete
+        - apiGroups:
+          - storage.k8s.io
+          resources:
+          - storageclasses
+          verbs:
+          - get
+          - list
+          - watch
         - apiGroups:
           - rbac.authorization.k8s.io
           resources:

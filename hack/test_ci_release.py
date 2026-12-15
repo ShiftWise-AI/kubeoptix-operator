@@ -295,6 +295,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("Build OLM catalog image without publishing",
                          [step.get("name") for step in self.publish["steps"]])
 
+    def test_community_pr_is_explicitly_opted_in(self):
+        path = Path(__file__).resolve().parents[1] / ".github/workflows/prepare-community.yml"
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        option = workflow["on"]["workflow_dispatch"]["inputs"]["open_pull_request"]
+        self.assertEqual(option["type"], "boolean")
+        self.assertEqual(option["default"], "false")
+        steps = workflow["jobs"]["prepare"]["steps"]
+        step = next(step for step in steps if step.get("name") == "Open community pull request")
+        self.assertEqual(step["if"], "inputs.open_pull_request")
+        self.assertEqual(step["env"]["GH_TOKEN"], "${{ secrets.COMMUNITY_PR_TOKEN }}")
+
     def test_historical_source_does_not_update_aliases(self):
         self.assertEqual(self.run_alias_update("d" * 40, "v1.0.6"), "")
 

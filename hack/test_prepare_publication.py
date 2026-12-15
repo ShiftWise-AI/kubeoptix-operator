@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -69,6 +70,21 @@ class CommunityPreparationTests(unittest.TestCase):
 
 
 class ManualCatalogTests(unittest.TestCase):
+    def test_generated_csv_hides_resource_from_console_catalog_but_keeps_ownership(self):
+        csv = olm.csv()
+        owned = csv["spec"]["customresourcedefinitions"]["owned"]
+        hidden = json.loads(csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"])
+        self.assertIn("shiftwises.shiftwise.ai", hidden)
+        self.assertTrue(any(crd["name"] == "shiftwises.shiftwise.ai" for crd in owned))
+        current_bundle = next(
+            doc for doc in olm.catalog(csv)
+            if doc.get("schema") == "olm.bundle" and doc.get("name") == olm.CSV_NAME
+        )
+        metadata = next(prop["value"] for prop in current_bundle["properties"]
+                        if prop["type"] == "olm.csv.metadata")
+        self.assertEqual(metadata["annotations"]["operators.operatorframework.io/internal-objects"],
+                         csv["metadata"]["annotations"]["operators.operatorframework.io/internal-objects"])
+
     def test_catalog_accepts_only_newer_matching_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

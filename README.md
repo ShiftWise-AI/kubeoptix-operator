@@ -89,7 +89,7 @@ flowchart LR
 2. Select **Operators → OperatorHub**.
 3. Search for **ShiftWise Operator**, select it, and install with the default options.
 4. Wait for it to appear under **Operators → Installed Operators**.
-5. Create or select the `shiftwise-ai` project and create a **ShiftWise** instance.
+5. Create or select the `shiftwise-ai` project and create a **ShiftWise** instance using the sample YAML below.
 6. Wait for the instance status to become **Ready**, then open the Dashboard Route.
 
 The catalog must be registered before the Operator is discoverable in OperatorHub. If it is not already available, use the alternative below.
@@ -110,7 +110,7 @@ Catalog synchronization can take a few minutes. The helper is safe to rerun; if 
 
 The normal Operator release publishes the Operator and bundle images, but does not publish or update the Quay catalog. After that release succeeds, repository maintainers can run these workflows from `main` in GitHub Actions:
 
-The next newly reserved Operator version is `1.1.0`; later releases increment its patch number. A previously reserved release keeps its existing version.
+The first release in the current series was `1.1.0`; later releases increment its patch number. A previously reserved release keeps its existing version.
 
 1. **Publish catalog to Quay manually**: enter the published version as complete semantic version (for example `1.1.0`). The workflow verifies the bundle against the release tag, preserves the existing catalog history, scans the catalog image, and advances `stable`. The existing `quay-release` environment and Quay credentials are required. The selected version must be newer than the existing stable catalog.
 2. **Prepare OpenShift community submission**: enter the same published version. Download the resulting artifact and copy its `operators/shiftwise-operator/<version>` directory into an up-to-date fork of [community-operators-prod](https://github.com/redhat-openshift-ecosystem/community-operators-prod). Commit with your own [DCO sign-off](https://redhat-openshift-ecosystem.github.io/operator-pipelines/users/contributing-prerequisites/) and open a PR manually. The workflow does not sign, open, or merge the PR. Community CI and review run before publication.
@@ -143,7 +143,7 @@ An existing PVC is not converted when its access mode changes. To migrate a `Rea
 
 ## Usage & Examples
 
-The `ShiftWise` custom resource is intentionally not offered as a separate Software Catalog item.
+The `ShiftWise` custom resource is hidden from the Software Catalog and the Operator's provided APIs list. The CRD remains managed by OLM.
 Create the sample resource from a local checkout after creating the `shiftwise-ai` project:
 
 ```bash

@@ -43,7 +43,7 @@ func TestReconcileReadinessErrors(t *testing.T) {
 			if err := shiftwisev1alpha1.AddToScheme(scheme); err != nil {
 				t.Fatal(err)
 			}
-			sw := &shiftwisev1alpha1.ShiftWise{ObjectMeta: metav1.ObjectMeta{Name: "shiftwise", Namespace: "shiftwise-ai", UID: "test-uid", Generation: 1, Finalizers: []string{constants.Finalizer}}}
+			sw := &shiftwisev1alpha1.ShiftWise{ObjectMeta: metav1.ObjectMeta{Name: "shiftwise", Namespace: "shiftwise-ai", UID: "test-uid", Generation: 1, Finalizers: []string{constants.Finalizer}}, Spec: shiftwisev1alpha1.ShiftWiseSpec{Storage: shiftwisev1alpha1.StorageSpec{AccessModes: []string{"ReadWriteOnce"}}}}
 			reads := 0
 			inject := true
 			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(sw).WithStatusSubresource(sw).WithInterceptorFuncs(interceptor.Funcs{

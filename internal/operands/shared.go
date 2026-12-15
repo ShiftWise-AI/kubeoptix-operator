@@ -7,11 +7,13 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
@@ -34,7 +36,10 @@ func ReconcileNamespace(ctx context.Context, c client.Client, s Settings) error 
 		},
 	}}
 	markInstallation(ctx, ns)
-	return c.Create(ctx, ns)
+	if err := c.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	return nil
 }
 
 func reconcileSharedPVC(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {
@@ -50,10 +55,28 @@ func reconcileSharedPVC(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if size.Sign() <= 0 {
 		return fmt.Errorf("invalid spec.storage.size %q: must be greater than zero", s.StorageSize)
 	}
+	modes := accessModes(s.AccessModes)
+	storageClass := s.StorageClass
+	if len(modes) == 0 {
+		class, err := selectedStorageClass(ctx, c, storageClass)
+		if err != nil {
+			return err
+		}
+		storageClass = class.Name
+		switch class.Annotations["shiftwise.ai/rwx-supported"] {
+		case "true":
+			modes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
+		case "false":
+			modes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+			logf.FromContext(ctx).Info("using ReadWriteOnce for shared storage; all consumers must run on the same node", "storageClass", class.Name)
+		default:
+			return fmt.Errorf("StorageClass %q does not declare RWX support; set spec.storage.accessModes explicitly or annotate the StorageClass shiftwise.ai/rwx-supported=true or false", class.Name)
+		}
+	}
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: objectMeta(s.ClaimName, s.Namespace, labels("data", s.Instance)),
 		Spec: corev1.PersistentVolumeClaimSpec{
-			AccessModes: accessModes(s.AccessModes),
+			AccessModes: modes,
 			Resources: corev1.VolumeResourceRequirements{
 				Requests: corev1.ResourceList{
 					corev1.ResourceStorage: size,
@@ -61,10 +84,40 @@ func reconcileSharedPVC(ctx context.Context, c client.Client, scheme *runtime.Sc
 			},
 		},
 	}
-	if s.StorageClass != "" {
-		pvc.Spec.StorageClassName = &s.StorageClass
+	if storageClass != "" {
+		pvc.Spec.StorageClassName = &storageClass
 	}
 	return applyIfMissing(ctx, c, scheme, owner, pvc)
+}
+
+func selectedStorageClass(ctx context.Context, c client.Client, name string) (*storagev1.StorageClass, error) {
+	if name != "" {
+		class := &storagev1.StorageClass{}
+		if err := c.Get(ctx, client.ObjectKey{Name: name}, class); err != nil {
+			return nil, fmt.Errorf("read StorageClass %q: %w", name, err)
+		}
+		return class, nil
+	}
+	classes := &storagev1.StorageClassList{}
+	if err := c.List(ctx, classes); err != nil {
+		return nil, fmt.Errorf("list default StorageClasses: %w", err)
+	}
+	var selected *storagev1.StorageClass
+	for i := range classes.Items {
+		class := &classes.Items[i]
+		if class.Annotations["storageclass.kubernetes.io/is-default-class"] != "true" &&
+			class.Annotations["storageclass.beta.kubernetes.io/is-default-class"] != "true" {
+			continue
+		}
+		if selected == nil || class.CreationTimestamp.After(selected.CreationTimestamp.Time) ||
+			(class.CreationTimestamp.Equal(&selected.CreationTimestamp) && class.Name < selected.Name) {
+			selected = class
+		}
+	}
+	if selected == nil {
+		return nil, fmt.Errorf("no default StorageClass; set spec.storage.storageClassName and spec.storage.accessModes")
+	}
+	return selected, nil
 }
 
 func reconcileSharedServiceAccount(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {

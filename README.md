@@ -89,7 +89,7 @@ flowchart LR
 2. Select **Operators → OperatorHub**.
 3. Search for **ShiftWise Operator**, select the entry from **ShiftWise Operator Catalog**, and install with the default options.
 4. Wait for it to appear under **Operators → Installed Operators**.
-5. Create or select the `shiftwise-ai` project. Open **ShiftWise Operator** under **Installed Operators** and create a **ShiftWise** instance from its provided APIs.
+5. Select a project watched by the Operator (for example `openshift-operators`). Open **ShiftWise Operator** under **Installed Operators** and create a **ShiftWise** instance from its provided APIs. The Operator creates the `shiftwise-ai` project for its workloads if necessary.
 6. Wait for the instance status to become **Ready**, then open the Dashboard Route.
 
 The catalog must be registered before the Operator is discoverable in OperatorHub. If it is not already available, use the alternative below.
@@ -126,7 +126,7 @@ Use the `ShiftWise` custom resource to configure shared storage and the time zon
 | Field | Default | Description |
 | :--- | :--- | :--- |
 | `spec.storage` | Operator defaults | PVC configuration for shared application data |
-| `spec.storage.accessModes` | `ReadWriteMany` | Access mode for a newly created shared claim |
+| `spec.storage.accessModes` | Determined from StorageClass annotation | Explicit access mode for a newly created shared claim |
 | `spec.storage.storageClassName` | Cluster default | StorageClass for a newly created PVC |
 | `spec.storage.existingClaim` | — | Reuse an existing PVC instead of creating one |
 | `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to application StatefulSets |
@@ -141,15 +141,17 @@ spec:
       - ReadWriteMany
 ```
 
-An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
+When `accessModes` is omitted, the Operator selects the named StorageClass, or the most recently created default StorageClass, and reads its `shiftwise.ai/rwx-supported` annotation. An administrator must set it to `true` for RWX or `false` for RWO after verifying the storage backend. Kubernetes does not expose a reliable per-StorageClass list of supported access modes; if the annotation is missing or invalid, the instance reports an error instead of guessing. Alternatively set `spec.storage.accessModes` explicitly.
+
+RWO permits access from multiple pods only when they run on the same node. On a multi-node cluster, ensure all shared-volume consumers can run on that node or use a genuinely shared RWX backend. An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
 
 ## Usage & Examples
 
-Alternatively, create the sample resource from a local checkout after creating the `shiftwise-ai` project:
+Alternatively, create the sample resource from a local checkout. The sample creates the instance in `openshift-operators`; the Operator creates `shiftwise-ai`:
 
 ```bash
 oc apply -f config/samples/shiftwise.ai_v1alpha1_shiftwise.yaml
-oc get shiftwise shiftwise -n shiftwise-ai
+oc get shiftwise shiftwise -n openshift-operators
 oc get route kubeoptix-dashboard -n shiftwise-ai
 ```
 
@@ -164,13 +166,11 @@ The Operator manages the `harvester-secrets-reader` Role and RoleBinding in
 `list` verb on Secrets in that namespace. This supplements the existing
 `cluster-reader` binding; it does not grant Secret access in other namespaces.
 
-Only one ShiftWise installation can run in a cluster. Additional instances, or
-instances created outside `shiftwise-ai`, report `Error` without installing
-components when watched by the Operator. An additional instance can be retried
-after the existing installation has been fully removed. The default installation
-watches all namespaces. Existing instances outside `shiftwise-ai` must be deleted
-before creating a new installation; their existing components are not removed
-automatically on upgrade.
+Only one ShiftWise installation can run in a cluster. The instance can be created
+in any namespace watched by the Operator; components run in `shiftwise-ai`.
+Additional instances report `Error` without installing components and can be
+retried after the existing installation has been fully removed. The default
+installation watches all namespaces.
 
 Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator's suggested default time zone is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate.
 

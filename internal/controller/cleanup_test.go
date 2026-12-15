@@ -234,7 +234,7 @@ func TestInstallDeleteAndReinstall(t *testing.T) {
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: constants.DefaultNamespace}}
 	instance := &shiftwisev1alpha1.ShiftWise{ObjectMeta: metav1.ObjectMeta{
 		Name: "shiftwise", Namespace: ns.Name, UID: "first-installation",
-	}}
+	}, Spec: shiftwisev1alpha1.ShiftWiseSpec{Storage: shiftwisev1alpha1.StorageSpec{AccessModes: []string{"ReadWriteOnce"}}}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ns, instance).WithStatusSubresource(instance).Build()
 	r := &ShiftWiseReconciler{Client: c, Scheme: scheme, APIReader: c}
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(instance)}
@@ -257,7 +257,7 @@ func TestInstallDeleteAndReinstall(t *testing.T) {
 	reconcileUntilDeleted(t, r, current)
 	second := &shiftwisev1alpha1.ShiftWise{ObjectMeta: metav1.ObjectMeta{
 		Name: instance.Name, Namespace: ns.Name, UID: "second-installation",
-	}}
+	}, Spec: instance.Spec}
 	if err := c.Create(ctx, second); err != nil {
 		t.Fatalf("create second installation: %v", err)
 	}

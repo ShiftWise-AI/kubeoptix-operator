@@ -167,14 +167,17 @@ func TestReconcileSharedPVCAccessModes(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		accessModes []string
+		className   string
 		want        corev1.PersistentVolumeAccessMode
 	}{
 		{name: "explicit RWX", accessModes: []string{string(corev1.ReadWriteMany)}, want: corev1.ReadWriteMany},
 		{name: "explicit RWO", accessModes: []string{string(corev1.ReadWriteOnce)}, want: corev1.ReadWriteOnce},
+		{name: "explicit RWO for CRC", accessModes: []string{string(corev1.ReadWriteOnce)}, className: "crc-csi-hostpath-provisioner", want: corev1.ReadWriteOnce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sw := newShiftWise()
 			sw.Spec.Storage.AccessModes = tc.accessModes
+			sw.Spec.Storage.StorageClassName = tc.className
 			s := FromCR(sw)
 			c := fake.NewClientBuilder().WithScheme(scheme).Build()
 			if err := reconcileSharedPVC(ctx, c, scheme, nil, s); err != nil {
@@ -198,24 +201,47 @@ func TestReconcileSharedPVCAutomaticAccessMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name    string
-		support string
-		want    corev1.PersistentVolumeAccessMode
-		wantErr bool
+		name        string
+		className   string
+		provisioner string
+		support     string
+		annotated   bool
+		explicit    bool
+		want        corev1.PersistentVolumeAccessMode
+		wantErr     bool
 	}{
-		{name: "RWX supported", support: "true", want: corev1.ReadWriteMany},
-		{name: "RWX unsupported", support: "false", want: corev1.ReadWriteOnce},
+		{name: "RWX supported", support: "true", annotated: true, want: corev1.ReadWriteMany},
+		{name: "RWX unsupported", support: "false", annotated: true, want: corev1.ReadWriteOnce},
 		{name: "unknown", wantErr: true},
-		{name: "invalid annotation", support: "yes", wantErr: true},
+		{name: "invalid annotation", support: "yes", annotated: true, wantErr: true},
+		{name: "CRC default", className: "crc-csi-hostpath-provisioner", provisioner: "kubevirt.io.hostpath-provisioner", want: corev1.ReadWriteMany},
+		{name: "CRC explicitly selected", className: "crc-csi-hostpath-provisioner", provisioner: "kubevirt.io.hostpath-provisioner", explicit: true, want: corev1.ReadWriteMany},
+		{name: "CRC explicit RWO annotation", className: "crc-csi-hostpath-provisioner", provisioner: "kubevirt.io.hostpath-provisioner", support: "false", annotated: true, want: corev1.ReadWriteOnce},
+		{name: "CRC invalid annotation", className: "crc-csi-hostpath-provisioner", provisioner: "kubevirt.io.hostpath-provisioner", support: "yes", annotated: true, wantErr: true},
+		{name: "CRC empty annotation", className: "crc-csi-hostpath-provisioner", provisioner: "kubevirt.io.hostpath-provisioner", annotated: true, wantErr: true},
+		{name: "CRC name with another provisioner", className: "crc-csi-hostpath-provisioner", provisioner: "other", wantErr: true},
+		{name: "CRC provisioner with another name", provisioner: "kubevirt.io.hostpath-provisioner", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			class := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "default", Annotations: map[string]string{
-				"storageclass.kubernetes.io/is-default-class": "true",
-				"shiftwise.ai/rwx-supported":                  tc.support,
-			}}}
+			className := tc.className
+			if className == "" {
+				className = "default"
+			}
+			class := &storagev1.StorageClass{
+				ObjectMeta: metav1.ObjectMeta{Name: className, Annotations: map[string]string{
+					"storageclass.kubernetes.io/is-default-class": "true",
+				}},
+				Provisioner: tc.provisioner,
+			}
+			if tc.annotated {
+				class.Annotations["shiftwise.ai/rwx-supported"] = tc.support
+			}
 			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(class).Build()
 			sw := newShiftWise()
 			sw.Spec.Storage.AccessModes = nil
+			if tc.explicit {
+				sw.Spec.Storage.StorageClassName = className
+			}
 			s := FromCR(sw)
 			err := reconcileSharedPVC(ctx, c, scheme, nil, s)
 			pvc := &corev1.PersistentVolumeClaim{}

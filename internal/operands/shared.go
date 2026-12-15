@@ -63,12 +63,16 @@ func reconcileSharedPVC(ctx context.Context, c client.Client, scheme *runtime.Sc
 			return err
 		}
 		storageClass = class.Name
-		switch class.Annotations["shiftwise.ai/rwx-supported"] {
-		case "true":
+		support, annotated := class.Annotations["shiftwise.ai/rwx-supported"]
+		switch {
+		case support == "true":
 			modes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
-		case "false":
+		case support == "false":
 			modes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
 			logf.FromContext(ctx).Info("using ReadWriteOnce for shared storage; all consumers must run on the same node", "storageClass", class.Name)
+		case !annotated && class.Name == "crc-csi-hostpath-provisioner" && class.Provisioner == "kubevirt.io.hostpath-provisioner":
+			logf.FromContext(ctx).Info("using ReadWriteMany for CRC hostpath storage", "storageClass", class.Name)
+			modes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
 		default:
 			return fmt.Errorf("StorageClass %q does not declare RWX support; set spec.storage.accessModes explicitly or annotate the StorageClass shiftwise.ai/rwx-supported=true or false", class.Name)
 		}

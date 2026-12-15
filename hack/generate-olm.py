@@ -195,30 +195,48 @@ def csv() -> dict:
     }
 
 
-def catalog(csv_obj: dict) -> list:
+def catalog(csv_obj: dict, history_path: Path | None = None) -> list:
     spec = csv_obj["spec"]
     previous = previous_version()
     catalog_path = ROOT / "catalog/shiftwise-operator/catalog.yaml"
-    previous_entries = []
-    previous_bundles = []
-    if catalog_path.exists():
-        for document in yaml.safe_load_all(catalog_path.open()):
+    previous_entries = {}
+    previous_bundles = {}
+    for path in (catalog_path, history_path):
+        if path is None or not path.exists():
+            continue
+        with path.open() as stream:
+            documents = list(yaml.safe_load_all(stream))
+        if path == history_path:
+            channels = [doc for doc in documents if doc and doc.get("schema") == "olm.channel"
+                        and doc.get("package") == PACKAGE and doc.get("name") == "stable"]
+            bundle_names = {doc.get("name") for doc in documents if doc
+                            and doc.get("schema") == "olm.bundle" and doc.get("package") == PACKAGE}
+            if (len(channels) != 1 or not channels[0].get("entries")
+                    or any(entry.get("name") not in bundle_names for entry in channels[0]["entries"])):
+                raise ValueError("Historical catalog must contain a complete stable channel")
+            prefix = f"{PACKAGE}.v"
+            for entry in channels[0]["entries"]:
+                name = entry["name"]
+                if not name.startswith(prefix) or version_tuple(name[len(prefix):]) >= version_tuple(VERSION):
+                    raise ValueError("Historical catalog entries must be older than the selected version")
+        for document in documents:
             if not document or document.get("package") != PACKAGE:
                 continue
             if document.get("schema") == "olm.channel" and document.get("name") == "stable":
-                previous_entries.extend(
-                    entry
-                    for entry in document.get("entries", [])
-                    if entry.get("name") != CSV_NAME
-                )
+                for entry in document.get("entries", []):
+                    if entry.get("name") != CSV_NAME:
+                        previous_entries[entry["name"]] = dict(entry)
             elif document.get("schema") == "olm.bundle" and document.get("name") != CSV_NAME:
-                previous_bundles.append(document)
+                name = document["name"]
+                if name in previous_bundles and previous_bundles[name] != document:
+                    raise ValueError(f"Conflicting catalog bundle: {name}")
+                previous_bundles[name] = document
 
     current_entry = {"name": CSV_NAME}
     if previous:
         current_entry["replaces"] = f"{PACKAGE}.v{previous}"
     channel_entries = sorted(
-        [*previous_entries, current_entry],
+        [*previous_entries.values(), current_entry],
         key=lambda entry: version_tuple(entry["name"].removeprefix(f"{PACKAGE}.v")),
         reverse=True,
     )
@@ -280,7 +298,7 @@ def catalog(csv_obj: dict) -> list:
             "name": "stable",
             "entries": channel_entries,
         },
-        *previous_bundles,
+        *previous_bundles.values(),
         current_bundle,
     ]
 
@@ -324,7 +342,7 @@ def main() -> None:
     print(f"generated bundle and catalog for {CSV_NAME}")
 
 
-def generate_catalog_only(csv_path: Path) -> None:
+def generate_catalog_only(csv_path: Path, history_path: Path | None = None) -> None:
     csv_obj = load_yaml(csv_path)
     if csv_obj["metadata"]["name"] != CSV_NAME or str(csv_obj["spec"]["version"]) != VERSION:
         raise ValueError("Bundle CSV version does not match the selected release")
@@ -343,16 +361,22 @@ def generate_catalog_only(csv_path: Path) -> None:
         versions.append(version_tuple(entry["name"][len(prefix):]))
     if version_tuple(VERSION) <= max(versions):
         raise ValueError("Selected version must be newer than the current stable catalog")
+    if history_path is not None and not history_path.is_file():
+        raise ValueError("Historical catalog file does not exist")
+    catalog_docs = catalog(csv_obj, history_path)
     with catalog_path.open("w") as fh:
-        yaml.safe_dump_all(catalog(csv_obj), fh, sort_keys=False, width=10**9)
+        yaml.safe_dump_all(catalog_docs, fh, sort_keys=False, width=10**9)
     print(f"generated catalog for {CSV_NAME}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog-only", type=Path, metavar="CSV")
+    parser.add_argument("--history", type=Path, metavar="CATALOG")
     args = parser.parse_args()
     if args.catalog_only:
-        generate_catalog_only(args.catalog_only)
+        generate_catalog_only(args.catalog_only, args.history)
     else:
+        if args.history:
+            parser.error("--history requires --catalog-only")
         main()

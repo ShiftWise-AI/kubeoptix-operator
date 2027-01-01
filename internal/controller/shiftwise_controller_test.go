@@ -125,7 +125,7 @@ func TestReconcileReadinessErrors(t *testing.T) {
 			if err := c.Get(ctx, key, got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Status.Phase != tc.wantPhase || got.Status.ReadyComponents != "0/7" {
+			if got.Status.Phase != tc.wantPhase || got.Status.ReadyComponents != "0/6" {
 				t.Fatalf("unexpected status: %+v", got.Status)
 			}
 			if tc.wantPhase == "Error" {

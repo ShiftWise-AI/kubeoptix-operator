@@ -41,7 +41,9 @@ func TestNetworkPoliciesRestrictInternalServices(t *testing.T) {
 	assertPolicyPeer(t, byName["kubeoptix-allow-"+constants.HarvesterName], constants.HarvesterName, constants.DashboardName, 8000)
 	assertPolicyPeer(t, byName["kubeoptix-allow-"+constants.AnalyzerName], constants.AnalyzerName, constants.DashboardName, 8000)
 	assertPolicyPeer(t, byName["kubeoptix-allow-"+constants.CoreAIName], constants.CoreAIName, constants.DashboardName, 8000)
-	assertPolicyPeer(t, byName["kubeoptix-allow-"+constants.PostgresName], constants.PostgresName, constants.ConfigurationsName, 5432)
+	if _, exists := byName["kubeoptix-allow-"+constants.PostgresName]; exists {
+		t.Fatal("PostgreSQL ingress policy remains after file-backed cutover")
+	}
 
 	configurations := byName["kubeoptix-allow-"+constants.ConfigurationsName]
 	if configurations == nil || len(configurations.Spec.Ingress) != 1 || len(configurations.Spec.Ingress[0].From) != 5 {
@@ -76,7 +78,8 @@ func TestReconcileNetworkPoliciesIsIdempotent(t *testing.T) {
 		}
 	}
 	settings := FromCR(newShiftWise())
-	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	obsolete := allowPodIngress(settings, constants.PostgresName, 5432, constants.ConfigurationsName)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(obsolete).Build()
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
 		if err := ReconcileNetworkPolicies(ctx, c, scheme, nil, settings); err != nil {
@@ -89,6 +92,10 @@ func TestReconcileNetworkPoliciesIsIdempotent(t *testing.T) {
 	}
 	if got, want := len(policies.Items), len(networkPolicies(settings)); got != want {
 		t.Fatalf("network policies = %d, want %d", got, want)
+	}
+	err := c.Get(ctx, client.ObjectKeyFromObject(obsolete), &networkingv1.NetworkPolicy{})
+	if client.IgnoreNotFound(err) != nil {
+		t.Fatalf("obsolete PostgreSQL policy remains: %v", err)
 	}
 }
 

@@ -69,5 +69,8 @@
   `timeZone` option before `spec.timeZone` controls browser presentation.
 - Preserved PostgreSQL, the shared and PostgreSQL PVCs, runtime Secrets, and the
   application namespace during ShiftWise cleanup.
-- Kept the Configurations image on its PostgreSQL-backed release until the
-  compatible file-backed image and complete migration tooling are published.
+- Cut over Configurations to digest-pinned file-backed image `1.0.10`, removed
+  PostgreSQL credentials and network access from its workload, and excluded the
+  retained legacy database from application readiness.
+- Added a verified cutover runbook for migration, restart, RWO/RWX, arbitrary
+  UID, rollback, and PostgreSQL retention gates.

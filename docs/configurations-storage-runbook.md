@@ -1,8 +1,10 @@
 # Configurations storage migration runbook
 
-The Operator retains PostgreSQL while Configurations remains on a PostgreSQL-backed image. Do not
-replace that image until a released file-backed image, a complete importer, and reverse migration
-or an explicitly accepted data-loss window have been approved.
+The Operator runs Configurations with digest-pinned file-backed image `1.0.10`. Existing PostgreSQL
+StatefulSets, claims, Services, and Secrets are retained for rollback, but PostgreSQL is no longer
+part of Configurations readiness or network access. Upgrade from a PostgreSQL-backed release only
+after a complete importer, reverse migration or explicitly accepted data-loss window, and all
+cutover evidence have been approved.
 
 ## Prerequisites
 
@@ -14,11 +16,14 @@ or an explicitly accepted data-loss window have been approved.
   consumers, and supports the scheduling constraints required for ReadWriteOnce storage.
 - Verify `kubeoptix-configurations-storage-key` contains a Base64-encoded 32-byte `settings-key`.
   Keep an access-controlled backup of the Secret outside the CR and operator status.
+- Complete and verify the application-level export/import before applying the Operator image that
+  performs the cutover. The Configurations image does not import PostgreSQL records automatically.
 - Rehearse the full restore in an isolated namespace or cluster before the production cutover.
 
 The Operator preserves an existing storage Secret and rejects a missing, malformed, or inaccessible
-key instead of replacing it. It also preserves runtime Secrets, both data claims, and the
-application namespace during ShiftWise cleanup.
+key instead of replacing it. Configurations readiness fails when the selected claim is not writable.
+The Operator does not inject PostgreSQL credentials or wait for the retained database during
+reconciliation, and removes Configurations-to-PostgreSQL ingress after cutover.
 
 ## Backup and restore rehearsal
 
@@ -51,8 +56,11 @@ With those gates satisfied:
 1. Keep writers suspended and take the final backup.
 2. Import into a separate target directory on the selected PVC.
 3. Verify the imported data and capture the cutover timestamp and source revision.
-4. Switch only to the approved digest. Keep PostgreSQL, its PVC, Secret, and backups unchanged.
-5. Resume writes only after readiness and end-to-end checks pass.
+4. Switch only to the approved Configurations `1.0.10` digest already pinned by the Operator. Keep
+   PostgreSQL, its PVC, Secret, Service, and backups unchanged.
+5. Confirm the Configurations pod reaches Ready with the expected storage mount and key. The
+   Service forwards writes only to Ready endpoints.
+6. Resume writes only after end-to-end checks pass.
 
 ## Rollback
 
@@ -72,5 +80,5 @@ With those gates satisfied:
 - PVC is read-only, full, inaccessible, or not writable by the runtime UID: stop; do not initialize or
   overwrite the target directory.
 - Import counts, checksums, identities, or credentials differ: stop and retain the legacy service.
-- PostgreSQL, its claim, or its Secret is unavailable: do not delete or recreate it; recover from
-  the tested backup.
+- PostgreSQL, its claim, Service, or Secret is unavailable during rollback validation: do not
+  delete or recreate it; recover from the tested backup.

@@ -24,8 +24,8 @@ func TestReadyCount(t *testing.T) {
 		wantReady, wantDesired int
 	}{
 		{name: "no components", settings: Settings{}, wantDesired: 0},
-		{name: "all missing", settings: FromCR(newShiftWise()), wantDesired: 7},
-		{name: "all ready", settings: FromCR(newShiftWise()), replicas: map[string]int32{"kubeoptix-harvester": 1, "kubeoptix-db": 1, "kubeoptix-configurations": 1, "kubeoptix-analyzer": 1, "kubeoptix-core-ai": 1, "kubeoptix-reporter": 1, "kubeoptix-dashboard": 1}, wantReady: 7, wantDesired: 7},
+		{name: "all missing", settings: FromCR(newShiftWise()), wantDesired: 6},
+		{name: "all ready", settings: FromCR(newShiftWise()), replicas: map[string]int32{"kubeoptix-harvester": 1, "kubeoptix-configurations": 1, "kubeoptix-analyzer": 1, "kubeoptix-core-ai": 1, "kubeoptix-reporter": 1, "kubeoptix-dashboard": 1}, wantReady: 6, wantDesired: 6},
 		{name: "mixed missing unready and ready", settings: Settings{Namespace: "test", Harvester: true, Analyzer: true, Reporter: true}, replicas: map[string]int32{"kubeoptix-analyzer": 0, "kubeoptix-reporter": 1}, wantReady: 1, wantDesired: 3},
 		{name: "disabled workloads ignored", settings: Settings{Namespace: "test", Harvester: true}, replicas: map[string]int32{"kubeoptix-harvester": 2, "kubeoptix-reporter": 1}, wantReady: 1, wantDesired: 1},
 	} {

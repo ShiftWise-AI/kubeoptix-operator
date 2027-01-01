@@ -22,9 +22,6 @@ func ReconcileConfigurations(ctx context.Context, c client.Client, scheme *runti
 	if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
-	if err := ReconcilePostgres(ctx, c, scheme, owner, s); err != nil {
-		return err
-	}
 	name := constants.ConfigurationsName
 	sa := &corev1.ServiceAccount{ObjectMeta: objectMeta(name, s.Namespace, ls)}
 	if err := apply(ctx, c, scheme, owner, sa); err != nil {
@@ -70,7 +67,6 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							envVar("TZ", s.TimeZone),
 							secretEnv(constants.RuntimeTokenKey, constants.RuntimeSecretName, constants.RuntimeTokenKey),
 						},
-						EnvFrom:        []corev1.EnvFromSource{envFromSecret(s.PostgresSecret)},
 						Ports:          []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						LivenessProbe:  httpProbe("/q/health/live", 8000, 20, 10, 3, 3),
 						ReadinessProbe: httpProbe("/q/health/ready", 8000, 10, 10, 3, 3),

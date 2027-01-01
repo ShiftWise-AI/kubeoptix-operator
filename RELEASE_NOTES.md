@@ -11,6 +11,12 @@
   Analyzer, Configurations, Core AI, Dashboard, OAuth proxy, Reporter, and
   PostgreSQL.
 - Added a proposal for safe Configurations storage migration.
+- Added the Configurations storage mount and a separately managed 32-byte
+  encryption key Secret, with fail-closed validation that preserves existing
+  keys and refuses replacement when file-backed data may already exist.
+- Added a Configurations storage migration runbook covering backups, restore
+  verification, writes suspension, import gates, cutover, rollback, and known
+  data-loss limitations.
 - Added provider-aware runtime settings rollout support without exposing provider
   credentials in the custom resource, workloads, ConfigMaps, or status.
 - Added a stable Secret-backed internal runtime token shared by Configurations
@@ -51,3 +57,7 @@
   PostgreSQL, and the OAuth proxy, including DST behavior and digest checks.
 - Documented that the published Dashboard still requires an explicit browser
   `timeZone` option before `spec.timeZone` controls browser presentation.
+- Preserved PostgreSQL, the shared and PostgreSQL PVCs, runtime Secrets, and the
+  application namespace during ShiftWise cleanup.
+- Kept the Configurations image on its PostgreSQL-backed release until the
+  compatible file-backed image and complete migration tooling are published.

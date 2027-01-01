@@ -72,7 +72,7 @@ func reconcileUntilDeleted(t *testing.T, r *ShiftWiseReconciler, instance *shift
 	t.Fatal("instance still exists after cleanup")
 }
 
-func TestCleanupRemovesLegacyAndIndirectResources(t *testing.T) {
+func TestCleanupPreservesDataAndRemovesRuntimeResources(t *testing.T) {
 	t.Setenv("POD_NAMESPACE", "operator")
 	ctx := context.Background()
 	scheme := cleanupScheme(t)
@@ -116,7 +116,16 @@ func TestCleanupRemovesLegacyAndIndirectResources(t *testing.T) {
 	reconcileUntilDeleted(t, r, instance)
 	for _, obj := range objects[1:] {
 		copy := obj.DeepCopyObject().(client.Object)
-		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), copy); !apierrors.IsNotFound(err) {
+		err := c.Get(ctx, client.ObjectKeyFromObject(obj), copy)
+		_, isNamespace := obj.(*corev1.Namespace)
+		_, isClaim := obj.(*corev1.PersistentVolumeClaim)
+		_, isSecret := obj.(*corev1.Secret)
+		preserved := isNamespace || isClaim || isSecret
+		if preserved {
+			if err != nil {
+				t.Errorf("preserved %T %s: %v", obj, client.ObjectKeyFromObject(obj), err)
+			}
+		} else if !apierrors.IsNotFound(err) {
 			t.Errorf("%T %s not removed: %v", obj, client.ObjectKeyFromObject(obj), err)
 		}
 	}
@@ -157,8 +166,8 @@ func TestCleanupAfterPostgresWasManuallyDeleted(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(instance, pvc).Build()
 	r := &ShiftWiseReconciler{Client: c, Scheme: scheme, APIReader: c}
 	reconcileUntilDeleted(t, r, instance)
-	if err := c.Get(context.Background(), client.ObjectKeyFromObject(pvc), &corev1.PersistentVolumeClaim{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("retained PostgreSQL claim still exists: %v", err)
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(pvc), &corev1.PersistentVolumeClaim{}); err != nil {
+		t.Fatalf("PostgreSQL claim was not preserved: %v", err)
 	}
 }
 

@@ -3,9 +3,6 @@ package controller
 import (
 	"context"
 	"fmt"
-	"os"
-	"strconv"
-	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -86,10 +83,6 @@ func (r *ShiftWiseReconciler) cleanup(ctx context.Context, instance *shiftwisev1
 	}
 	allowLegacy := len(instances.Items) <= 1
 
-	if err := r.markIndirectResources(ctx, instance, s, allowLegacy); err != nil {
-		return false, err
-	}
-
 	workloads := []client.Object{}
 	for _, name := range []string{constants.HarvesterName, constants.AnalyzerName, constants.CoreAIName, constants.ConfigurationsName, constants.ReporterName, constants.DashboardName, constants.PostgresName} {
 		workloads = append(workloads, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}})
@@ -105,9 +98,6 @@ func (r *ShiftWiseReconciler) cleanup(ctx context.Context, instance *shiftwisev1
 	}
 	for _, name := range []string{constants.SharedServiceAccount, constants.HarvesterServiceAccount, constants.ConfigurationsName, constants.DashboardServiceAccount, constants.PostgresName} {
 		objects = append(objects, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}})
-	}
-	for _, name := range []string{constants.PostgresSecretName, constants.DashboardOAuthSecret, constants.DashboardTLSSecret} {
-		objects = append(objects, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}})
 	}
 	objects = append(objects,
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterSecretsRole, Namespace: s.Namespace}},
@@ -126,50 +116,8 @@ func (r *ShiftWiseReconciler) cleanup(ctx context.Context, instance *shiftwisev1
 		return false, err
 	}
 
-	claims := &corev1.PersistentVolumeClaimList{}
-	if err := r.reader().List(ctx, claims, client.InNamespace(s.Namespace)); err != nil {
-		return false, fmt.Errorf("list PVCs in %s: %w", s.Namespace, err)
-	}
-	var pvcs []client.Object
-	for i := range claims.Items {
-		pvc := &claims.Items[i]
-		if instance.Spec.Storage.ExistingClaim != "" && pvc.Name == instance.Spec.Storage.ExistingClaim {
-			continue
-		}
-		if pvc.Name == s.ClaimName || isPostgresClaim(pvc) {
-			pvcs = append(pvcs, pvc)
-		}
-	}
-	pending, err = r.deleteObjects(ctx, instance, pvcs, allowLegacy)
-	if err != nil || pending {
-		return false, err
-	}
-
-	operatorNamespace, err := operatorNamespace()
-	if err != nil {
-		return false, err
-	}
-	if !allowLegacy || operatorNamespace == "" || s.Namespace == instance.Namespace || s.Namespace == operatorNamespace || instance.Spec.Storage.ExistingClaim != "" {
-		logf.FromContext(ctx).Info("preserving application namespace", "namespace", s.Namespace)
-		return true, nil
-	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: s.Namespace}}
-	pending, err = r.deleteObjects(ctx, instance, []client.Object{ns}, allowLegacy)
-	return !pending && err == nil, err
-}
-
-func operatorNamespace() (string, error) {
-	if ns := strings.TrimSpace(os.Getenv("POD_NAMESPACE")); ns != "" {
-		return ns, nil
-	}
-	data, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read operator namespace: %w", err)
-	}
-	return strings.TrimSpace(string(data)), nil
+	logf.FromContext(ctx).Info("preserving application data and secrets", "namespace", s.Namespace)
+	return true, nil
 }
 
 func (r *ShiftWiseReconciler) deleteObjects(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, objects []client.Object, allowLegacy bool) (bool, error) {
@@ -182,96 +130,4 @@ func (r *ShiftWiseReconciler) deleteObjects(ctx context.Context, instance *shift
 		pending = pending || wait
 	}
 	return pending, nil
-}
-
-func isPostgresClaim(pvc *corev1.PersistentVolumeClaim) bool {
-	prefix := "data-" + constants.PostgresName + "-"
-	if !strings.HasPrefix(pvc.Name, prefix) {
-		return false
-	}
-	if _, err := strconv.ParseUint(strings.TrimPrefix(pvc.Name, prefix), 10, 32); err != nil {
-		return false
-	}
-	return pvc.Labels["app.kubernetes.io/name"] == constants.PostgresName &&
-		pvc.Labels["app.kubernetes.io/instance"] == constants.PostgresName
-}
-
-func (r *ShiftWiseReconciler) markIndirectResources(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, s operands.Settings, allowLegacy bool) error {
-	sts := &appsv1.StatefulSet{}
-	err := r.reader().Get(ctx, client.ObjectKey{Name: constants.PostgresName, Namespace: s.Namespace}, sts)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("read PostgreSQL StatefulSet: %w", err)
-	}
-	markClaims := false
-	var postgresUID string
-	if err == nil {
-		owned, legacy := managedByInstance(sts, instance)
-		markClaims = owned && (!legacy || allowLegacy)
-		postgresUID = string(sts.UID)
-	} else {
-		// Old StatefulSet PVCs had only the template's name and selector labels.
-		// Adopt them only when there is no other ShiftWise instance.
-		markClaims = allowLegacy
-	}
-	if markClaims {
-		claims := &corev1.PersistentVolumeClaimList{}
-		if err := r.reader().List(ctx, claims, client.InNamespace(s.Namespace)); err != nil {
-			return fmt.Errorf("list PostgreSQL PVCs: %w", err)
-		}
-		for i := range claims.Items {
-			pvc := &claims.Items[i]
-			if isPostgresClaim(pvc) && pvc.Name != instance.Spec.Storage.ExistingClaim {
-				if err := r.markIndirect(ctx, instance, pvc, postgresUID); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	service := &corev1.Service{}
-	err = r.reader().Get(ctx, client.ObjectKey{Name: constants.DashboardService, Namespace: s.Namespace}, service)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("read dashboard service: %w", err)
-	}
-	if err == nil {
-		owned, legacy := managedByInstance(service, instance)
-		if owned && (!legacy || allowLegacy) {
-			secret := &corev1.Secret{}
-			err = r.reader().Get(ctx, client.ObjectKey{Name: constants.DashboardTLSSecret, Namespace: s.Namespace}, secret)
-			if err != nil && !apierrors.IsNotFound(err) {
-				return fmt.Errorf("read dashboard TLS secret: %w", err)
-			}
-			if err == nil && service.UID != "" && secret.Annotations["service.beta.openshift.io/originating-service-uid"] == string(service.UID) {
-				return r.markIndirect(ctx, instance, secret, string(service.UID))
-			}
-		}
-	}
-	return nil
-}
-
-func (r *ShiftWiseReconciler) markIndirect(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, obj client.Object, parentUID string) error {
-	if owner := obj.GetAnnotations()[constants.OwnerUIDAnnotation]; owner != "" && owner != string(instance.UID) {
-		return fmt.Errorf("%T %s belongs to another installation", obj, client.ObjectKeyFromObject(obj))
-	}
-	if controller := metav1.GetControllerOf(obj); controller != nil {
-		return nil
-	}
-	for _, owner := range obj.GetOwnerReferences() {
-		if string(owner.UID) != parentUID && owner.UID != instance.UID {
-			return fmt.Errorf("%T %s has an unrelated owner", obj, client.ObjectKeyFromObject(obj))
-		}
-	}
-	before := obj.DeepCopyObject().(client.Object)
-	annotations := obj.GetAnnotations()
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	if annotations[constants.OwnerUIDAnnotation] == string(instance.UID) {
-		return nil
-	}
-	annotations[constants.OwnerUIDAnnotation] = string(instance.UID)
-	obj.SetAnnotations(annotations)
-	if err := r.Patch(ctx, obj, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
-		return fmt.Errorf("mark %T %s for cleanup: %w", obj, client.ObjectKeyFromObject(obj), err)
-	}
-	return nil
 }

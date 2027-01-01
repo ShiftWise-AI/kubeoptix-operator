@@ -68,8 +68,8 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 
 		HarvesterImage:      "quay.io/parraes/kubeoptix-harvester:1.0.13@sha256:f29b5561d296c657d4bd5a90f44e0d57d4ae533380af5a9c228bfd3fa3129c9f",
 		AnalyzerImage:       "quay.io/parraes/kubeoptix-analyzer:1.0.10@sha256:5faec3b57a03cfe0468b40bdec53db70aa85908eaf4831b40733472667533f88",
-		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.11@sha256:3cdb84898f2b7565ee8680a2f451fe629b788446af9744a741b98c4d79a89ed3",
-		ConfigurationsImage: "quay.io/parraes/kubeoptix-configurations:1.0.8@sha256:745b67a4f5306024247bea130943519380d01e3c40b3394c36b268f0fb34f5e7",
+		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.14@sha256:820d77f63c5784122ec8123c9441deffd5b98ed277cd2d66ec746ce70486f0e4",
+		ConfigurationsImage: "quay.io/parraes/kubeoptix-configurations:1.0.10@sha256:26c797ec362b84a45bb65a31b0ccdee4c049ed4a33d2299bc1cd69d450c19201",
 		ReporterImage:       "quay.io/parraes/kubeoptix-reporter:1.0.10@sha256:0197edb98cc55c2492651e55e29550cf34bb74ceb472e9610e85109862c9d23b",
 		DashboardImage:      "quay.io/parraes/kubeoptix-dashboard:1.0.11@sha256:79e8402346c7096f0c9f961c3d12730e55090bbecf120eb1b5766a95a1958329",
 		PostgresImage:       constants.DefaultPostgresImage,

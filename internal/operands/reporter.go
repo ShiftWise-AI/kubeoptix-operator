@@ -20,7 +20,7 @@ func ReconcileReporter(ctx context.Context, c client.Client, scheme *runtime.Sch
 	if err := reconcileSharedServiceAccount(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
-	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", s, ls); err != nil {
+	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", constants.SharedServiceAccount, s, ls); err != nil {
 		return err
 	}
 	if err := apply(ctx, c, scheme, owner, apiService(constants.ReporterAPIService, s.Namespace, name, name, 8000, ls)); err != nil {

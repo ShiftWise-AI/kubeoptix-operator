@@ -3,11 +3,13 @@ package controller
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -19,10 +21,46 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/yaml"
 
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
+
+func TestGeneratedHarvesterInventoryRBACScope(t *testing.T) {
+	data, err := os.ReadFile("../../config/rbac/role.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := &rbacv1.ClusterRole{}
+	if err := yaml.Unmarshal(data, role); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, rule := range role.Rules {
+		if len(rule.APIGroups) != 1 || rule.APIGroups[0] != rbacv1.GroupName ||
+			len(rule.Resources) != 1 || rule.Resources[0] != "clusterroles" ||
+			len(rule.ResourceNames) != 1 || rule.ResourceNames[0] != constants.HarvesterInventoryRole {
+			continue
+		}
+		found = hasVerb(rule.Verbs, "bind") && hasVerb(rule.Verbs, "escalate")
+		if len(rule.Verbs) != 2 {
+			t.Fatalf("inventory escalation verbs = %v, want bind and escalate", rule.Verbs)
+		}
+	}
+	if !found {
+		t.Fatal("generated Operator RBAC lacks scoped bind/escalate permission for the Harvester inventory role")
+	}
+}
+
+func hasVerb(verbs []string, want string) bool {
+	for _, verb := range verbs {
+		if verb == want {
+			return true
+		}
+	}
+	return false
+}
 
 func TestReconcileReadinessErrors(t *testing.T) {
 	resource := schema.GroupResource{Group: "apps", Resource: "statefulsets"}

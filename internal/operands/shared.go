@@ -131,7 +131,14 @@ func reconcileSharedServiceAccount(ctx context.Context, c client.Client, scheme 
 	return applyIfMissing(ctx, c, scheme, owner, sa)
 }
 
-func reconcileClusterReaderBinding(ctx context.Context, c client.Client, scheme *runtime.Scheme, name string, s Settings, ls map[string]string) error {
+func reconcileHarvesterServiceAccount(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {
+	sa := &corev1.ServiceAccount{
+		ObjectMeta: objectMeta(constants.HarvesterServiceAccount, s.Namespace, labels(constants.HarvesterName, s.Instance)),
+	}
+	return applyIfMissing(ctx, c, scheme, owner, sa)
+}
+
+func reconcileClusterReaderBinding(ctx context.Context, c client.Client, scheme *runtime.Scheme, name, serviceAccount string, s Settings, ls map[string]string) error {
 	crb := &rbacv1.ClusterRoleBinding{
 		ObjectMeta: clusterMeta(name, ls),
 		RoleRef: rbacv1.RoleRef{
@@ -141,7 +148,7 @@ func reconcileClusterReaderBinding(ctx context.Context, c client.Client, scheme 
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
-			Name:      constants.SharedServiceAccount,
+			Name:      serviceAccount,
 			Namespace: s.Namespace,
 		}},
 	}
@@ -153,6 +160,8 @@ func ClusterScopedFor(s Settings) []client.Object {
 	if s.Harvester {
 		objs = append(objs,
 			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName + "-cluster-reader"}},
+			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterInventoryRole}},
+			&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterInventoryRole}},
 			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterSecretsRole}},
 			&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterSecretsRole}},
 			&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName + "-max-replicas"}},

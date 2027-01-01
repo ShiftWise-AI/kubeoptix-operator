@@ -3,7 +3,6 @@ package operands
 import (
 	"context"
 	"crypto/rand"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -83,9 +82,9 @@ func TestFromCRDefaults(t *testing.T) {
 	if s.PostgresSecret != "kubeoptix-db" {
 		t.Fatalf("postgres secret = %q", s.PostgresSecret)
 	}
-	const harvesterImagePattern = `^quay\.io/parraes/kubeoptix-harvester:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$`
-	if !regexp.MustCompile(harvesterImagePattern).MatchString(s.HarvesterImage) {
-		t.Fatalf("harvester image = %q, want a versioned quay.io/parraes/kubeoptix-harvester image pinned by SHA-256 digest", s.HarvesterImage)
+	const harvesterImage = "quay.io/parraes/kubeoptix-harvester:1.0.13@sha256:f29b5561d296c657d4bd5a90f44e0d57d4ae533380af5a9c228bfd3fa3129c9f"
+	if s.HarvesterImage != harvesterImage {
+		t.Fatalf("harvester image = %q, want %q", s.HarvesterImage, harvesterImage)
 	}
 	if !strings.HasPrefix(s.ReporterImage, "quay.io/parraes/kubeoptix-reporter:") {
 		t.Fatalf("reporter image = %q, want quay.io/parraes/kubeoptix-reporter with a version tag", s.ReporterImage)

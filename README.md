@@ -189,13 +189,44 @@ After installing the Operator, inspect its subscription:
 oc get subscriptions -n openshift-operators
 ```
 
-The Operator binds the `cluster-reader` role and manages the
-`harvester-secrets-reader` ClusterRole and ClusterRoleBinding for the shared
-`shiftwisea-ai-user` service account. The latter grants `list` on Secrets in all
-namespaces for certificate collection. Listing Secrets exposes their full values
-to this service account, which is also used by the reporter. Installations
-upgraded from a previous version retain the old namespace-scoped Role and
-RoleBinding until the ShiftWise instance is removed.
+The Harvester runs with its own `kubeoptix-harvester` service account. The
+Operator binds OpenShift's `cluster-reader` role to that account, then adds
+read-only access through `harvester-inventory-reader` for optional inventory
+APIs not guaranteed by `cluster-reader` across OpenShift 4.18 through 4.22:
+
+| API group | Resources | Verbs |
+| :--- | :--- | :--- |
+| `policy.networking.k8s.io` | `adminnetworkpolicies`, `baselineadminnetworkpolicies` | `list` |
+| `k8s.ovn.org` | `egressfirewalls` | `list` |
+| `crd.projectcalico.org`, `projectcalico.org` | `networkpolicies`, `globalnetworkpolicies` | `list` |
+| `cilium.io` | `ciliumnetworkpolicies`, `ciliumclusterwidenetworkpolicies` | `list` |
+| `config.openshift.io` | `networks` | `list` |
+| `autoscaling.k8s.io` | `verticalpodautoscalers` | `get`, `list` |
+| `monitoring.openshift.io` | `alertingrules`, `alertrelabelconfigs` | `get`, `list` |
+| `monitoring.coreos.com` | `alertmanagerconfigs`, `alertmanagers`, `podmonitors`, `probes`, `prometheuses`, `prometheusrules`, `servicemonitors`, `thanosrulers` | `get`, `list` |
+| `network.operator.openshift.io` | `operatorpkis` | `get`, `list` |
+| `whereabouts.cni.cncf.io` | `overlappingrangeipreservations`, `ippools`, `nodeslicepools` | `get`, `list` |
+| `controlplane.operator.openshift.io` | `podnetworkconnectivitychecks` | `get`, `list` |
+| `ingress.operator.openshift.io` | `dnsrecords` | `get`, `list` |
+| `helm.openshift.io` | `projecthelmchartrepositories` | `get`, `list` |
+| `operator.openshift.io` | `ingresscontrollers` | `get`, `list` |
+| `ipam.cluster.x-k8s.io` | `ipaddressclaims`, `ipaddresses` | `get`, `list` |
+| `k8s.cni.cncf.io` | `ipamclaims` | `get`, `list` |
+| `infrastructure.cluster.x-k8s.io` | `metal3remediations`, `metal3remediationtemplates` | `get`, `list` |
+| `storage.k8s.io` | `csistoragecapacities` | `get`, `list` |
+| `operators.coreos.com` | `operatorconditions` | `get`, `list` |
+
+OpenShift `cluster-reader` already supplies the SCC, RBAC, namespace,
+ServiceAccount, and standard or OpenShift-native egress network reads used by
+the Harvester, so the Operator does not duplicate those grants. Missing CRDs are
+reported by the Harvester as unavailable and do not prevent the remaining
+inventories from being collected. A denied API is reported as not authorized.
+
+Certificate metadata collection additionally requires `list` on Secrets in all
+namespaces through `harvester-secrets-reader`. Kubernetes Secret responses
+include data, so this permission remains isolated from the Reporter service
+account; the published Harvester retains only derived X.509 metadata and never
+persists or logs Secret values, keys, or Secret manifests.
 
 Only one ShiftWise installation can run in a cluster. The instance can be created
 in any namespace watched by the Operator; components run in `shiftwise-ai`.
@@ -244,7 +275,7 @@ None of the reviewed `develop` revisions is contained in the corresponding relea
 
 | Module | Operator image | `develop` evidence and difference | Current Operator impact | Priority and action |
 | :--- | :--- | :--- | :--- | :--- |
-| Harvester | `quay.io/parraes/kubeoptix-harvester:1.0.12@sha256:01d5e52e22efbec3ed4ebd9cd7fac711274f16406293ada5ac506997f9bdc1ac` | The [deployment](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/statefulset.yaml) adds Configurations lookup and bounded settings timeout; the chart adds read-only [SCC/RBAC](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-security-context.yaml), [network policy](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-network-isolation.yaml), and additional storage/monitoring inventories. | The URL has a matching in-cluster default, but the Operator does not declare the two new environment variables and does not grant all of the candidate chart's permissions. The pinned image is unaffected by these unreleased changes. | High: #132 for least-privilege RBAC; #134 for image, endpoint, optional-CRD, and end-to-end compatibility. |
+| Harvester | `quay.io/parraes/kubeoptix-harvester:1.0.13@sha256:f29b5561d296c657d4bd5a90f44e0d57d4ae533380af5a9c228bfd3fa3129c9f` | The [published release](https://github.com/ShiftWise-AI/kubeoptix-harvester/tree/v1.0.13) adds SCC/RBAC, network-isolation, autoscaling, capacity, and certificate inventories with explicit unavailable and unauthorized states. The reviewed [deployment candidate](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/statefulset.yaml) additionally declares Configurations lookup and bounded settings timeout. | The Operator grants the published inventory requirements with a Harvester-only service account and list-only supplemental roles. Cross-module endpoint and optional-CRD integration remain subject to end-to-end validation. | High: #134 for image, endpoint, optional-CRD, and end-to-end compatibility. |
 | Analyzer | `quay.io/parraes/kubeoptix-analyzer:1.0.10@sha256:5faec3b57a03cfe0468b40bdec53db70aa85908eaf4831b40733472667533f88` | The [chart](https://github.com/ShiftWise-AI/kubeoptix-analyzer/blob/904a9861a2862cdd1f3e44acfa367098db2b0db5/helm/kubeoptix-analyzer/templates/statefulset.yaml) retains the shared PVC and `SYSTEM_SETTINGS_URL`. Candidate code publishes deterministic report, appendix, and asset manifests to Configurations and changes the default LLM timeout to 180 seconds while preserving an environment override. | The URL and `/app/data` mount remain compatible. Publication requires the new Configurations storage contract and its versioned document APIs; it cannot be validated by changing the Analyzer image alone. | High: #134 for publication and cross-version flow. |
 | Configurations | `quay.io/parraes/kubeoptix-configurations:1.0.8@sha256:745b67a4f5306024247bea130943519380d01e3c40b3394c36b268f0fb34f5e7` | The candidate [runtime contract](https://github.com/ShiftWise-AI/kubeoptix-configurations/blob/2074e114eea8b3cb58ff1ae8ee69f2a587a8e209/helm/configurations-api/templates/statefulset.yaml) replaces PostgreSQL with `/app/data/configuration` on the shared claim and `/run/secrets/kubeoptix/settings-key` from a separate Secret. Existing database data is not imported automatically. | A direct image update is unsafe: the Operator currently provides only PostgreSQL environment variables and neither required mount. PostgreSQL, its Secret, and its PVC must remain. | Critical: #130 owns the published-image cutover, migration, key backup, verification, rollback, storage scheduling, and retention. #125 owns provider and credential contract coordination. |
 | Core AI | `quay.io/parraes/kubeoptix-core-ai:1.0.11@sha256:3cdb84898f2b7565ee8680a2f451fe629b788446af9744a741b98c4d79a89ed3` | The candidate [workload](https://github.com/ShiftWise-AI/kubeoptix-core-ai/blob/76416ab129fe117e2f952893f5724d5f76415722/helm/kubeoptix-core-ai/templates/statefulset.yaml) keeps port 8000, the shared `/app/data` claim, health endpoints, and the existing settings URL. Report generation adds appendix and ZIP packaging and consumes expanded Harvester inventories. | No required Operator deployment change is evident for the pinned image or the reviewed candidate paths and environment names. Richer reports can still require corresponding Analyzer/Dashboard/Reporter versions and storage space. | Medium: validate as one published compatibility set in #134; do not expose report-format assumptions as an image-only update. |
@@ -266,7 +297,6 @@ The investigation is split into independently deliverable issues:
 | :--- | :--- |
 | Configurations file-storage cutover, migration, key lifecycle, backup, and rollback | #130 |
 | Configurable per-container resources and validation | #131 |
-| Harvester least-privilege inventory permissions | #132 |
 | IANA time zone validation and effective presentation | #133 |
 | Published image matrix and cross-module rollout/end-to-end validation | #134 |
 

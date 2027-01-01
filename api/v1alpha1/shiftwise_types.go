@@ -9,14 +9,28 @@ const DefaultTargetNamespace = "shiftwise-ai"
 
 // ShiftWiseSpec defines the desired state of a ShiftWise platform instance.
 type ShiftWiseSpec struct {
-	// TimeZone sets the TZ environment variable for all application StatefulSets.
-	// Use an IANA time zone name, for example America/Sao_Paulo or UTC.
+	// TimeZone sets the IANA time zone used by all application containers.
+	// Invalid names are reported in status without replacing the last valid workloads.
 	// +kubebuilder:default="America/Sao_Paulo"
 	// +kubebuilder:validation:MinLength=1
 	TimeZone string `json:"timeZone,omitempty"`
 
 	// Storage configures the shared PVC used by Harvester, Analyzer, Core AI and Reporter.
 	Storage StorageSpec `json:"storage,omitempty"`
+
+	// Analyzer configures the kubeoptix-analyzer workload.
+	Analyzer AnalyzerSpec `json:"analyzer,omitempty"`
+
+	// Resources optionally overrides CPU and memory requests and limits per container.
+	Resources *ResourcesSpec `json:"resources,omitempty"`
+}
+
+// AnalyzerSpec configures the Analyzer workload.
+type AnalyzerSpec struct {
+	// LLMTimeoutSeconds sets the HTTP timeout for Analyzer calls to an LLM provider.
+	// +kubebuilder:default=180
+	// +kubebuilder:validation:Minimum=1
+	LLMTimeoutSeconds int32 `json:"llmTimeoutSeconds,omitempty"`
 }
 
 // StorageSpec configures the shared data volume.
@@ -28,6 +42,42 @@ type StorageSpec struct {
 	Size             string   `json:"size,omitempty"`
 	StorageClassName string   `json:"storageClassName,omitempty"`
 	AccessModes      []string `json:"accessModes,omitempty"`
+}
+
+// ResourcesSpec configures resources for each application and auxiliary container.
+type ResourcesSpec struct {
+	Harvester      *ContainerResourceSpec `json:"harvester,omitempty"`
+	Analyzer       *ContainerResourceSpec `json:"analyzer,omitempty"`
+	Configurations *ContainerResourceSpec `json:"configurations,omitempty"`
+	CoreAI         *ContainerResourceSpec `json:"coreAI,omitempty"`
+	Dashboard      *ContainerResourceSpec `json:"dashboard,omitempty"`
+	OAuthProxy     *ContainerResourceSpec `json:"oauthProxy,omitempty"`
+	Reporter       *ContainerResourceSpec `json:"reporter,omitempty"`
+	Postgres       *ContainerResourceSpec `json:"postgres,omitempty"`
+}
+
+// ContainerResourceSpec configures requests and limits for one container.
+type ContainerResourceSpec struct {
+	Requests ResourceRequestSpec `json:"requests,omitempty"`
+	Limits   ResourceLimitSpec   `json:"limits,omitempty"`
+}
+
+// ResourceRequestSpec accepts positive Kubernetes CPU and memory quantities.
+type ResourceRequestSpec struct {
+	// +kubebuilder:validation:Pattern=`^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	CPU *string `json:"cpu,omitempty"`
+
+	// +kubebuilder:validation:Pattern=`^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	Memory *string `json:"memory,omitempty"`
+}
+
+// ResourceLimitSpec accepts positive Kubernetes quantities or an empty value to remove a default limit.
+type ResourceLimitSpec struct {
+	// +kubebuilder:validation:Pattern=`^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	CPU *string `json:"cpu,omitempty"`
+
+	// +kubebuilder:validation:Pattern=`^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	Memory *string `json:"memory,omitempty"`
 }
 
 // Namespace returns the operand project (always shiftwise-ai).

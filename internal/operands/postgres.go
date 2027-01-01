@@ -77,7 +77,7 @@ func postgresSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						},
 						Ports:        []corev1.ContainerPort{{Name: "postgresql", ContainerPort: 5432, Protocol: corev1.ProtocolTCP}},
 						VolumeMounts: []corev1.VolumeMount{mount("data", "/var/lib/pgsql/data")},
-						Resources:    cpuMem("100m", "256Mi", "", "512Mi"),
+						Resources:    resourcesFor(s, resourcePostgres),
 					}},
 				},
 			},

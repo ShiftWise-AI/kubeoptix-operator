@@ -3,9 +3,9 @@ package operands
 import (
 	"context"
 	"crypto/rand"
-	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -71,6 +71,51 @@ func TestTimeZoneAcrossStatefulSets(t *testing.T) {
 	}
 }
 
+func TestValidateTimeZone(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, configured string
+		wantError        bool
+	}{
+		{name: "omitted", configured: ""},
+		{name: "utc", configured: "UTC"},
+		{name: "sao paulo", configured: "America/Sao_Paulo"},
+		{name: "daylight saving zone", configured: "Europe/Lisbon"},
+		{name: "malformed", configured: "not a zone", wantError: true},
+		{name: "unknown IANA name", configured: "Mars/Olympus", wantError: true},
+		{name: "fixed offset", configured: "UTC+03:00", wantError: true},
+		{name: "runtime local zone", configured: "Local", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := newShiftWise()
+			sw.Spec.TimeZone = tc.configured
+			err := ValidateTimeZone(FromCR(sw).TimeZone)
+			if tc.wantError && err == nil {
+				t.Fatalf("ValidateTimeZone(%q) succeeded", tc.configured)
+			}
+			if !tc.wantError && err != nil {
+				t.Fatalf("ValidateTimeZone(%q): %v", tc.configured, err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "spec.timeZone") {
+				t.Fatalf("error lacks field path: %v", err)
+			}
+		})
+	}
+}
+
+func TestTimeZoneDatabaseIncludesDaylightSavingRules(t *testing.T) {
+	t.Parallel()
+	location, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, winterOffset := time.Date(2024, time.January, 1, 12, 0, 0, 0, location).Zone()
+	_, summerOffset := time.Date(2024, time.July, 1, 12, 0, 0, 0, location).Zone()
+	if winterOffset == summerOffset {
+		t.Fatal("Europe/Lisbon has no daylight-saving transition in the embedded IANA database")
+	}
+}
+
 func TestFromCRDefaults(t *testing.T) {
 	t.Parallel()
 	s := FromCR(newShiftWise())
@@ -83,9 +128,9 @@ func TestFromCRDefaults(t *testing.T) {
 	if s.PostgresSecret != "kubeoptix-db" {
 		t.Fatalf("postgres secret = %q", s.PostgresSecret)
 	}
-	const harvesterImagePattern = `^quay\.io/parraes/kubeoptix-harvester:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$`
-	if !regexp.MustCompile(harvesterImagePattern).MatchString(s.HarvesterImage) {
-		t.Fatalf("harvester image = %q, want a versioned quay.io/parraes/kubeoptix-harvester image pinned by SHA-256 digest", s.HarvesterImage)
+	const harvesterImage = "quay.io/parraes/kubeoptix-harvester:1.0.13@sha256:f29b5561d296c657d4bd5a90f44e0d57d4ae533380af5a9c228bfd3fa3129c9f"
+	if s.HarvesterImage != harvesterImage {
+		t.Fatalf("harvester image = %q, want %q", s.HarvesterImage, harvesterImage)
 	}
 	if !strings.HasPrefix(s.ReporterImage, "quay.io/parraes/kubeoptix-reporter:") {
 		t.Fatalf("reporter image = %q, want quay.io/parraes/kubeoptix-reporter with a version tag", s.ReporterImage)

@@ -94,7 +94,7 @@ properties:
 - type: olm.csv.metadata
   value:
     annotations:
-      alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"shiftwise-ai\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\",\n        \"accessModes\": [\n          \"ReadWriteMany\"\n        ]\n      }\n    }\n  }\n]"
+      alm-examples: "[\n  {\n    \"apiVersion\": \"shiftwise.ai/v1alpha1\",\n    \"kind\": \"ShiftWise\",\n    \"metadata\": {\n      \"name\": \"shiftwise\",\n      \"namespace\": \"openshift-operators\"\n    },\n    \"spec\": {\n      \"timeZone\": \"America/Sao_Paulo\",\n      \"analyzer\": {\n        \"llmTimeoutSeconds\": 180\n      },\n      \"resources\": {\n        \"harvester\": {\n          \"requests\": {\n            \"cpu\": \"500m\",\n            \"memory\": \"1Gi\"\n          },\n          \"limits\": {\n            \"cpu\": \"2000m\",\n            \"memory\": \"4Gi\"\n          }\n        },\n        \"analyzer\": {\n          \"requests\": {\n            \"cpu\": \"250m\",\n            \"memory\": \"512Mi\"\n          },\n          \"limits\": {\n            \"cpu\": \"1000m\",\n            \"memory\": \"2Gi\"\n          }\n        },\n        \"configurations\": {\n          \"requests\": {\n            \"cpu\": \"100m\",\n            \"memory\": \"256Mi\"\n          },\n          \"limits\": {\n            \"memory\": \"768Mi\"\n          }\n        },\n        \"coreAI\": {\n          \"requests\": {\n            \"cpu\": \"500m\",\n            \"memory\": \"1Gi\"\n          },\n          \"limits\": {\n            \"cpu\": \"2000m\",\n            \"memory\": \"4Gi\"\n          }\n        },\n        \"dashboard\": {\n          \"requests\": {\n            \"cpu\": \"50m\",\n            \"memory\": \"64Mi\"\n          },\n          \"limits\": {\n            \"cpu\": \"500m\",\n            \"memory\": \"256Mi\"\n          }\n        },\n        \"oauthProxy\": {\n          \"requests\": {\n            \"cpu\": \"50m\",\n            \"memory\": \"64Mi\"\n          },\n          \"limits\": {\n            \"cpu\": \"200m\",\n            \"memory\": \"128Mi\"\n          }\n        },\n        \"reporter\": {\n          \"requests\": {\n            \"cpu\": \"500m\",\n            \"memory\": \"1Gi\"\n          },\n          \"limits\": {\n            \"cpu\": \"2000m\",\n            \"memory\": \"4Gi\"\n          }\n        },\n        \"postgres\": {\n          \"requests\": {\n            \"cpu\": \"100m\",\n            \"memory\": \"256Mi\"\n          },\n          \"limits\": {\n            \"memory\": \"512Mi\"\n          }\n        }\n      },\n      \"storage\": {\n        \"name\": \"harvester-app-data\",\n        \"size\": \"10Gi\"\n      }\n    }\n  }\n]"
       capabilities: Basic Install
       categories: AI/Machine Learning,OpenShift Optional
       containerImage: quay.io/parraes/shiftwise-operator:1.0.2
@@ -114,7 +114,167 @@ properties:
         specDescriptors:
         - path: timeZone
           displayName: Time zone
-          description: IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.
+          description: IANA time zone shared by all application containers and the Dashboard runtime. Invalid names are reported in status without replacing valid workloads. Defaults to America/Sao_Paulo.
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.harvester.requests.cpu
+          displayName: Harvester request cpu
+          description: 'Harvester request cpu default: 500m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.harvester.requests.memory
+          displayName: Harvester request memory
+          description: 'Harvester request memory default: 1Gi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.harvester.limits.cpu
+          displayName: Harvester limit cpu
+          description: 'Harvester limit cpu default: 2000m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.harvester.limits.memory
+          displayName: Harvester limit memory
+          description: 'Harvester limit memory default: 4Gi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.analyzer.requests.cpu
+          displayName: Analyzer request cpu
+          description: 'Analyzer request cpu default: 250m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.analyzer.requests.memory
+          displayName: Analyzer request memory
+          description: 'Analyzer request memory default: 512Mi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.analyzer.limits.cpu
+          displayName: Analyzer limit cpu
+          description: 'Analyzer limit cpu default: 1000m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.analyzer.limits.memory
+          displayName: Analyzer limit memory
+          description: 'Analyzer limit memory default: 2Gi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.configurations.requests.cpu
+          displayName: Configurations request cpu
+          description: 'Configurations request cpu default: 100m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.configurations.requests.memory
+          displayName: Configurations request memory
+          description: 'Configurations request memory default: 256Mi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.configurations.limits.cpu
+          displayName: Configurations limit cpu
+          description: Configurations has no default cpu limit. Set an empty value to remove the default limit.
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.configurations.limits.memory
+          displayName: Configurations limit memory
+          description: 'Configurations limit memory default: 768Mi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.coreAI.requests.cpu
+          displayName: Core AI request cpu
+          description: 'Core AI request cpu default: 500m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.coreAI.requests.memory
+          displayName: Core AI request memory
+          description: 'Core AI request memory default: 1Gi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.coreAI.limits.cpu
+          displayName: Core AI limit cpu
+          description: 'Core AI limit cpu default: 2000m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.coreAI.limits.memory
+          displayName: Core AI limit memory
+          description: 'Core AI limit memory default: 4Gi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.dashboard.requests.cpu
+          displayName: Dashboard request cpu
+          description: 'Dashboard request cpu default: 50m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.dashboard.requests.memory
+          displayName: Dashboard request memory
+          description: 'Dashboard request memory default: 64Mi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.dashboard.limits.cpu
+          displayName: Dashboard limit cpu
+          description: 'Dashboard limit cpu default: 500m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.dashboard.limits.memory
+          displayName: Dashboard limit memory
+          description: 'Dashboard limit memory default: 256Mi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.oauthProxy.requests.cpu
+          displayName: OAuth proxy request cpu
+          description: 'OAuth proxy request cpu default: 50m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.oauthProxy.requests.memory
+          displayName: OAuth proxy request memory
+          description: 'OAuth proxy request memory default: 64Mi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.oauthProxy.limits.cpu
+          displayName: OAuth proxy limit cpu
+          description: 'OAuth proxy limit cpu default: 200m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.oauthProxy.limits.memory
+          displayName: OAuth proxy limit memory
+          description: 'OAuth proxy limit memory default: 128Mi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.reporter.requests.cpu
+          displayName: Reporter request cpu
+          description: 'Reporter request cpu default: 500m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.reporter.requests.memory
+          displayName: Reporter request memory
+          description: 'Reporter request memory default: 1Gi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.reporter.limits.cpu
+          displayName: Reporter limit cpu
+          description: 'Reporter limit cpu default: 2000m. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.reporter.limits.memory
+          displayName: Reporter limit memory
+          description: 'Reporter limit memory default: 4Gi. Set an empty value to remove the default limit.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.postgres.requests.cpu
+          displayName: PostgreSQL request cpu
+          description: 'PostgreSQL request cpu default: 100m.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.postgres.requests.memory
+          displayName: PostgreSQL request memory
+          description: 'PostgreSQL request memory default: 256Mi.'
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.postgres.limits.cpu
+          displayName: PostgreSQL limit cpu
+          description: PostgreSQL has no default cpu limit. Set an empty value to remove the default limit.
+          x-descriptors:
+          - urn:alm:descriptor:com.tectonic.ui:text
+        - path: resources.postgres.limits.memory
+          displayName: PostgreSQL limit memory
+          description: 'PostgreSQL limit memory default: 512Mi. Set an empty value to remove the default limit.'
           x-descriptors:
           - urn:alm:descriptor:com.tectonic.ui:text
     description: Operador Kubernetes/OpenShift que reconcilia o CR ShiftWise na plataforma KubeOptix (Harvester, Analyzer, Core AI, Configurations, Reporter, Dashboard e PostgreSQL).
@@ -140,8 +300,10 @@ properties:
     links:
     - name: ShiftWise Operator
       url: https://github.com/ShiftWise-AI/kubeoptix-operator
+    - name: KubeOptix-AI
+      url: https://kuboptix.ai
     maintainers:
-    - name: ShiftWise AI
+    - name: KubeOptix-AI
     maturity: alpha
     provider:
       name: ShiftWise AI

@@ -24,6 +24,16 @@ CSV_NAME = f"{PACKAGE}.v{VERSION}"
 OPERATOR_IMG = os.environ.get("OPERATOR_IMG", f"quay.io/{QUAY_ORG}/shiftwise-operator:{VERSION}")
 BUNDLE_IMG = os.environ.get("BUNDLE_IMG", f"quay.io/{QUAY_ORG}/shiftwise-operator-bundle:v{VERSION}")
 SA = "shiftwise-operator-controller-manager"
+RESOURCE_DEFAULTS = {
+    "harvester": ("Harvester", "500m", "1Gi", "2000m", "4Gi"),
+    "analyzer": ("Analyzer", "250m", "512Mi", "1000m", "2Gi"),
+    "configurations": ("Configurations", "100m", "256Mi", "", "768Mi"),
+    "coreAI": ("Core AI", "500m", "1Gi", "2000m", "4Gi"),
+    "dashboard": ("Dashboard", "50m", "64Mi", "500m", "256Mi"),
+    "oauthProxy": ("OAuth proxy", "50m", "64Mi", "200m", "128Mi"),
+    "reporter": ("Reporter", "500m", "1Gi", "2000m", "4Gi"),
+    "postgres": ("PostgreSQL", "100m", "256Mi", "", "512Mi"),
+}
 
 
 def load_yaml(path: Path):
@@ -64,6 +74,44 @@ def deployment_spec() -> dict:
         if container.get("name") == "manager":
             container["image"] = OPERATOR_IMG
     return spec
+
+
+def spec_descriptors() -> list:
+    descriptors = [
+        {
+            "path": "timeZone",
+            "displayName": "Time zone",
+            "description": (
+                "IANA time zone shared by all application containers and the Dashboard runtime. "
+                "Invalid names are reported in status without replacing valid workloads. "
+                "Defaults to America/Sao_Paulo."
+            ),
+            "x-descriptors": ["urn:alm:descriptor:com.tectonic.ui:text"],
+        }
+    ]
+    for container, (display_name, request_cpu, request_memory, limit_cpu, limit_memory) in RESOURCE_DEFAULTS.items():
+        defaults = (
+            ("requests.cpu", request_cpu),
+            ("requests.memory", request_memory),
+            ("limits.cpu", limit_cpu),
+            ("limits.memory", limit_memory),
+        )
+        for field, default in defaults:
+            kind, dimension = field.split(".", 1)
+            removal = ""
+            if kind == "limits":
+                removal = " Set an empty value to remove the default limit."
+            if default:
+                description = f"{display_name} {kind[:-1]} {dimension} default: {default}.{removal}"
+            else:
+                description = f"{display_name} has no default {dimension} limit.{removal}"
+            descriptors.append({
+                "path": f"resources.{container}.{field}",
+                "displayName": f"{display_name} {kind[:-1]} {dimension}",
+                "description": description,
+                "x-descriptors": ["urn:alm:descriptor:com.tectonic.ui:text"],
+            })
+    return descriptors
 
 
 def cluster_rules() -> list:
@@ -165,16 +213,7 @@ def csv() -> dict:
                         "kind": "ShiftWise",
                         "displayName": "ShiftWise",
                         "description": "Instância da plataforma KubeOptix gerenciada pelo ShiftWise Operator.",
-                        "specDescriptors": [
-                            {
-                                "path": "timeZone",
-                                "displayName": "Time zone",
-                                "description": "IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.",
-                                "x-descriptors": [
-                                    "urn:alm:descriptor:com.tectonic.ui:text"
-                                ],
-                            }
-                        ],
+                        "specDescriptors": spec_descriptors(),
                     }
                 ]
             },

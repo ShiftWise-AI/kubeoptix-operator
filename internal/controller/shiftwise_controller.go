@@ -8,6 +8,8 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -38,6 +40,7 @@ type ShiftWiseReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets;replicasets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings;roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames=cluster-reader,verbs=bind
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames=harvester-inventory-reader,verbs=bind;escalate
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames={"system:auth-delegator"},verbs=bind
 // +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
 // +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
@@ -83,6 +86,22 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
+	if err := operands.ValidateTimeZone(settings.TimeZone); err != nil {
+		statusErr := r.patchStatusWithTimeZone(ctx, instance, "Error", "0/7", err.Error(), false)
+		if statusErr != nil {
+			return ctrl.Result{}, errors.Join(err, statusErr)
+		}
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
+	}
+
+	if err := operands.ResolveResourceSettings(&settings, instance.Spec.Resources); err != nil {
+		statusErr := r.patchStatus(ctx, instance, "Error", "0/7", err.Error())
+		if statusErr != nil {
+			return ctrl.Result{}, errors.Join(err, statusErr)
+		}
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
+	}
+
 	blocked, err := r.claimInstallation(ctx, instance)
 	if err != nil {
 		statusErr := r.patchStatus(ctx, instance, "Error", "0/0", err.Error())
@@ -108,11 +127,18 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if settings.Harvester {
 		recErr = operands.ReconcileHarvester(ctx, r.Client, r.Scheme, instance, settings)
 	}
-	if recErr == nil && settings.Configurations {
-		recErr = operands.ReconcileConfigurations(ctx, r.Client, r.Scheme, instance, settings)
-	}
+	// Analyzer accepts the legacy settings response while a provider-aware
+	// Configurations rollout is still in progress, so update it first and
+	// wait for its desired revision before replacing Configurations.
 	if recErr == nil && settings.Analyzer {
 		recErr = operands.ReconcileAnalyzer(ctx, r.Client, r.Scheme, instance, settings)
+	}
+	rolloutReady := true
+	if recErr == nil && settings.Configurations {
+		rolloutReady, recErr = operands.ProviderRolloutReady(ctx, r.Client, settings)
+	}
+	if recErr == nil && rolloutReady && settings.Configurations {
+		recErr = operands.ReconcileConfigurations(ctx, r.Client, r.Scheme, instance, settings)
 	}
 	if recErr == nil && settings.CoreAI {
 		recErr = operands.ReconcileCoreAI(ctx, r.Client, r.Scheme, instance, settings)
@@ -156,13 +182,53 @@ func (r *ShiftWiseReconciler) fail(ctx context.Context, instance *shiftwisev1alp
 }
 
 func (r *ShiftWiseReconciler) patchStatus(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, phase, ready, message string) error {
+	return r.patchStatusWithTimeZone(ctx, instance, phase, ready, message, true)
+}
+
+func (r *ShiftWiseReconciler) patchStatusWithTimeZone(
+	ctx context.Context,
+	instance *shiftwisev1alpha1.ShiftWise,
+	phase, ready, message string,
+	timeZoneValid bool,
+) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &shiftwisev1alpha1.ShiftWise{}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(instance), latest); err != nil {
 			return err
 		}
-		if latest.Status.Phase == phase && latest.Status.ReadyComponents == ready &&
-			latest.Status.Message == message && latest.Status.ObservedGeneration == latest.Generation {
+		changed := latest.Status.Phase != phase || latest.Status.ReadyComponents != ready ||
+			latest.Status.Message != message || latest.Status.ObservedGeneration != latest.Generation
+		conditionStatus := metav1.ConditionFalse
+		if phase == "Ready" {
+			conditionStatus = metav1.ConditionTrue
+		}
+		if apimeta.SetStatusCondition(&latest.Status.Conditions, metav1.Condition{
+			Type:               "Ready",
+			Status:             conditionStatus,
+			Reason:             phase,
+			Message:            message,
+			ObservedGeneration: latest.Generation,
+		}) {
+			changed = true
+		}
+		invalidTimeZoneStatus := metav1.ConditionFalse
+		invalidTimeZoneReason := "ValidTimeZone"
+		invalidTimeZoneMessage := fmt.Sprintf("spec.timeZone resolved to a valid IANA time zone %q", operands.FromCR(latest).TimeZone)
+		if !timeZoneValid {
+			invalidTimeZoneStatus = metav1.ConditionTrue
+			invalidTimeZoneReason = "InvalidTimeZone"
+			invalidTimeZoneMessage = message
+		}
+		if apimeta.SetStatusCondition(&latest.Status.Conditions, metav1.Condition{
+			Type:               "InvalidTimeZone",
+			Status:             invalidTimeZoneStatus,
+			Reason:             invalidTimeZoneReason,
+			Message:            invalidTimeZoneMessage,
+			ObservedGeneration: latest.Generation,
+		}) {
+			changed = true
+		}
+		if !changed {
 			return nil
 		}
 		latest.Status.Phase = phase

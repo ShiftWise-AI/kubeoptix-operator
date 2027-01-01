@@ -19,10 +19,13 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 	if err := reconcileSharedPVC(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
-	if err := reconcileSharedServiceAccount(ctx, c, scheme, owner, s); err != nil {
+	if err := reconcileHarvesterServiceAccount(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
-	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", s, ls); err != nil {
+	if err := reconcileClusterReaderBinding(ctx, c, scheme, name+"-cluster-reader", constants.HarvesterServiceAccount, s, ls); err != nil {
+		return err
+	}
+	if err := reconcileHarvesterInventoryReader(ctx, c, scheme, s, ls); err != nil {
 		return err
 	}
 	if err := reconcileHarvesterSecretsReader(ctx, c, scheme, s, ls); err != nil {
@@ -40,32 +43,64 @@ func ReconcileHarvester(ctx context.Context, c client.Client, scheme *runtime.Sc
 	return apply(ctx, c, scheme, owner, harvesterSTS(s, ls))
 }
 
+func reconcileHarvesterInventoryReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, s Settings, ls map[string]string) error {
+	return reconcileHarvesterReader(ctx, c, scheme, s, ls, constants.HarvesterInventoryRole, harvesterInventoryRules())
+}
+
 func reconcileHarvesterSecretsReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, s Settings, ls map[string]string) error {
+	return reconcileHarvesterReader(ctx, c, scheme, s, ls, constants.HarvesterSecretsRole, []rbacv1.PolicyRule{{
+		APIGroups: []string{""},
+		Resources: []string{"secrets"},
+		Verbs:     []string{"list"},
+	}})
+}
+
+func reconcileHarvesterReader(ctx context.Context, c client.Client, scheme *runtime.Scheme, s Settings, ls map[string]string, roleName string, rules []rbacv1.PolicyRule) error {
 	role := &rbacv1.ClusterRole{
-		ObjectMeta: clusterMeta(constants.HarvesterSecretsRole, ls),
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{""},
-			Resources: []string{"secrets"},
-			Verbs:     []string{"list"},
-		}},
+		ObjectMeta: clusterMeta(roleName, ls),
+		Rules:      rules,
 	}
 	if err := apply(ctx, c, scheme, nil, role); err != nil {
 		return err
 	}
 	binding := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: clusterMeta(constants.HarvesterSecretsRole, ls),
+		ObjectMeta: clusterMeta(roleName, ls),
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: rbacv1.GroupName,
 			Kind:     "ClusterRole",
-			Name:     constants.HarvesterSecretsRole,
+			Name:     roleName,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
-			Name:      constants.SharedServiceAccount,
+			Name:      constants.HarvesterServiceAccount,
 			Namespace: s.Namespace,
 		}},
 	}
 	return apply(ctx, c, scheme, nil, binding)
+}
+
+func harvesterInventoryRules() []rbacv1.PolicyRule {
+	return []rbacv1.PolicyRule{
+		{APIGroups: []string{"policy.networking.k8s.io"}, Resources: []string{"adminnetworkpolicies", "baselineadminnetworkpolicies"}, Verbs: []string{"list"}},
+		{APIGroups: []string{"k8s.ovn.org"}, Resources: []string{"egressfirewalls"}, Verbs: []string{"list"}},
+		{APIGroups: []string{"crd.projectcalico.org", "projectcalico.org"}, Resources: []string{"networkpolicies", "globalnetworkpolicies"}, Verbs: []string{"list"}},
+		{APIGroups: []string{"cilium.io"}, Resources: []string{"ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"}, Verbs: []string{"list"}},
+		{APIGroups: []string{"config.openshift.io"}, Resources: []string{"networks"}, Verbs: []string{"list"}},
+		{APIGroups: []string{"autoscaling.k8s.io"}, Resources: []string{"verticalpodautoscalers"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"monitoring.openshift.io"}, Resources: []string{"alertingrules", "alertrelabelconfigs"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"monitoring.coreos.com"}, Resources: []string{"alertmanagerconfigs", "alertmanagers", "podmonitors", "probes", "prometheuses", "prometheusrules", "servicemonitors", "thanosrulers"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"network.operator.openshift.io"}, Resources: []string{"operatorpkis"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"whereabouts.cni.cncf.io"}, Resources: []string{"overlappingrangeipreservations", "ippools", "nodeslicepools"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"controlplane.operator.openshift.io"}, Resources: []string{"podnetworkconnectivitychecks"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"ingress.operator.openshift.io"}, Resources: []string{"dnsrecords"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"helm.openshift.io"}, Resources: []string{"projecthelmchartrepositories"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"operator.openshift.io"}, Resources: []string{"ingresscontrollers"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"ipam.cluster.x-k8s.io"}, Resources: []string{"ipaddressclaims", "ipaddresses"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"k8s.cni.cncf.io"}, Resources: []string{"ipamclaims"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"infrastructure.cluster.x-k8s.io"}, Resources: []string{"metal3remediations", "metal3remediationtemplates"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"storage.k8s.io"}, Resources: []string{"csistoragecapacities"}, Verbs: []string{"get", "list"}},
+		{APIGroups: []string{"operators.coreos.com"}, Resources: []string{"operatorconditions"}, Verbs: []string{"get", "list"}},
+	}
 }
 
 func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
@@ -77,7 +112,7 @@ func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 			Replicas:    replicas(1),
 			Template: corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{
-					ServiceAccountName:           constants.SharedServiceAccount,
+					ServiceAccountName:           constants.HarvesterServiceAccount,
 					AutomountServiceAccountToken: boolPtr(true),
 					Containers: []corev1.Container{{
 						Name:            name,
@@ -95,7 +130,7 @@ func harvesterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						ReadinessProbe: httpProbe("/health", 8000, 0, 10, 2, 3),
 						LivenessProbe:  httpProbe("/health", 8000, 0, 10, 2, 3),
 						VolumeMounts:   []corev1.VolumeMount{mount("app-data", "/app/data")},
-						Resources:      cpuMem("500m", "1Gi", "2000m", "4Gi"),
+						Resources:      resourcesFor(s, resourceHarvester),
 					}},
 					Volumes: []corev1.Volume{pvcVolume("app-data", s.ClaimName)},
 				},

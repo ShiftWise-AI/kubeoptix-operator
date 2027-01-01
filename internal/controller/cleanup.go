@@ -103,7 +103,7 @@ func (r *ShiftWiseReconciler) cleanup(ctx context.Context, instance *shiftwisev1
 	for _, name := range []string{constants.HarvesterAPIService, constants.AnalyzerAPIService, constants.CoreAIAPIService, constants.ConfigurationsAPIService, constants.ReporterAPIService, constants.DashboardService, constants.PostgresName} {
 		objects = append(objects, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}})
 	}
-	for _, name := range []string{constants.SharedServiceAccount, constants.ConfigurationsName, constants.DashboardServiceAccount, constants.PostgresName} {
+	for _, name := range []string{constants.SharedServiceAccount, constants.HarvesterServiceAccount, constants.ConfigurationsName, constants.DashboardServiceAccount, constants.PostgresName} {
 		objects = append(objects, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}})
 	}
 	for _, name := range []string{constants.PostgresSecretName, constants.DashboardOAuthSecret, constants.DashboardTLSSecret} {

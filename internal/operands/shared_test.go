@@ -24,7 +24,7 @@ import (
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
 
-func TestReconcileHarvesterSecretsReader(t *testing.T) {
+func TestReconcileHarvesterRBAC(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -37,40 +37,74 @@ func TestReconcileHarvesterSecretsReader(t *testing.T) {
 	s := FromCR(sw)
 	ctx := WithInstallation(context.Background(), sw.UID)
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
-	key := client.ObjectKey{Name: "harvester-secrets-reader"}
-	wantRules := []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"list"}}}
-	wantRef := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: key.Name}
-	wantSubjects := []rbacv1.Subject{{Kind: "ServiceAccount", Name: "shiftwisea-ai-user", Namespace: s.Namespace}}
+	wantRules := map[string][]rbacv1.PolicyRule{
+		constants.HarvesterInventoryRole: harvesterInventoryRules(),
+		constants.HarvesterSecretsRole: {{
+			APIGroups: []string{""},
+			Resources: []string{"secrets"},
+			Verbs:     []string{"list"},
+		}},
+	}
 
 	for i := 0; i < 2; i++ {
 		if err := ReconcileHarvester(ctx, c, scheme, sw, s); err != nil {
 			t.Fatal(err)
 		}
-		role := &rbacv1.ClusterRole{}
-		if err := c.Get(ctx, key, role); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(role.Rules, wantRules) {
-			t.Fatalf("rules = %+v, want %+v", role.Rules, wantRules)
-		}
-		binding := &rbacv1.ClusterRoleBinding{}
-		if err := c.Get(ctx, key, binding); err != nil {
-			t.Fatal(err)
-		}
-		if binding.RoleRef != wantRef || !reflect.DeepEqual(binding.Subjects, wantSubjects) {
-			t.Fatalf("unexpected binding: %+v", binding)
-		}
-		for _, obj := range []client.Object{role, binding} {
-			if metav1.GetControllerOf(obj) != nil || obj.GetAnnotations()[constants.OwnerUIDAnnotation] != string(sw.UID) {
-				t.Fatalf("%T missing installation ownership", obj)
+		for name, rules := range wantRules {
+			key := client.ObjectKey{Name: name}
+			role := &rbacv1.ClusterRole{}
+			if err := c.Get(ctx, key, role); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(role.Rules, rules) {
+				t.Fatalf("%s rules = %+v, want %+v", name, role.Rules, rules)
+			}
+			binding := &rbacv1.ClusterRoleBinding{}
+			if err := c.Get(ctx, key, binding); err != nil {
+				t.Fatal(err)
+			}
+			wantRef := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}
+			wantSubjects := []rbacv1.Subject{{
+				Kind: "ServiceAccount", Name: constants.HarvesterServiceAccount, Namespace: s.Namespace,
+			}}
+			if binding.RoleRef != wantRef || !reflect.DeepEqual(binding.Subjects, wantSubjects) {
+				t.Fatalf("unexpected %s binding: %+v", name, binding)
+			}
+			for _, obj := range []client.Object{role, binding} {
+				if metav1.GetControllerOf(obj) != nil || obj.GetAnnotations()[constants.OwnerUIDAnnotation] != string(sw.UID) {
+					t.Fatalf("%T missing installation ownership", obj)
+				}
 			}
 		}
+		clusterReader := &rbacv1.ClusterRoleBinding{}
+		if err := c.Get(ctx, client.ObjectKey{Name: constants.HarvesterName + "-cluster-reader"}, clusterReader); err != nil {
+			t.Fatal(err)
+		}
+		if len(clusterReader.Subjects) != 1 || clusterReader.Subjects[0].Name != constants.HarvesterServiceAccount {
+			t.Fatalf("cluster-reader binding subjects = %+v", clusterReader.Subjects)
+		}
+		sts := &appsv1.StatefulSet{}
+		if err := c.Get(ctx, client.ObjectKey{Name: constants.HarvesterName, Namespace: s.Namespace}, sts); err != nil {
+			t.Fatal(err)
+		}
+		if sts.Spec.Template.Spec.ServiceAccountName != constants.HarvesterServiceAccount {
+			t.Fatalf("service account = %q, want %q", sts.Spec.Template.Spec.ServiceAccountName, constants.HarvesterServiceAccount)
+		}
 		if i == 0 {
-			role.Rules[0].Verbs = []string{"get", "list", "watch"}
+			role := &rbacv1.ClusterRole{}
+			key := client.ObjectKey{Name: constants.HarvesterInventoryRole}
+			if err := c.Get(ctx, key, role); err != nil {
+				t.Fatal(err)
+			}
+			role.Rules[0].Verbs = []string{"create", "delete"}
 			if err := c.Update(ctx, role); err != nil {
 				t.Fatal(err)
 			}
-			binding.Subjects[0].Name = "other-account"
+			binding := &rbacv1.ClusterRoleBinding{}
+			if err := c.Get(ctx, key, binding); err != nil {
+				t.Fatal(err)
+			}
+			binding.Subjects[0].Name = constants.SharedServiceAccount
 			if err := c.Update(ctx, binding); err != nil {
 				t.Fatal(err)
 			}
@@ -78,22 +112,92 @@ func TestReconcileHarvesterSecretsReader(t *testing.T) {
 	}
 }
 
-func TestReconcileHarvesterSecretsReaderErrors(t *testing.T) {
+func TestHarvesterRBACAuthorization(t *testing.T) {
+	clusterReader := []rbacv1.PolicyRule{
+		{APIGroups: []string{""}, Resources: []string{"namespaces", "serviceaccounts", "pods"}, Verbs: []string{"get", "list", "watch"}},
+		{APIGroups: []string{"security.openshift.io"}, Resources: []string{"securitycontextconstraints"}, Verbs: []string{"get", "list", "watch"}},
+		{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles", "rolebindings", "clusterroles", "clusterrolebindings"}, Verbs: []string{"get", "list", "watch"}},
+		{APIGroups: []string{"network.openshift.io"}, Resources: []string{"egressnetworkpolicies"}, Verbs: []string{"get", "list", "watch"}},
+		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"get", "list", "watch"}},
+	}
+	rules := append(clusterReader, harvesterInventoryRules()...)
+	rules = append(rules, rbacv1.PolicyRule{
+		APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"list"},
+	})
+	allowed := [][3]string{
+		{"security.openshift.io", "securitycontextconstraints", "list"},
+		{"rbac.authorization.k8s.io", "clusterroles", "list"},
+		{"policy.networking.k8s.io", "adminnetworkpolicies", "list"},
+		{"network.openshift.io", "egressnetworkpolicies", "list"},
+		{"cilium.io", "ciliumclusterwidenetworkpolicies", "list"},
+		{"monitoring.coreos.com", "prometheusrules", "list"},
+		{"autoscaling.k8s.io", "verticalpodautoscalers", "get"},
+		{"autoscaling.k8s.io", "verticalpodautoscalers", "list"},
+		{"", "secrets", "list"},
+	}
+	denied := [][3]string{
+		{"security.openshift.io", "securitycontextconstraints", "use"},
+		{"rbac.authorization.k8s.io", "clusterroles", "create"},
+		{"policy.networking.k8s.io", "adminnetworkpolicies", "watch"},
+		{"cilium.io", "ciliumnetworkpolicies", "delete"},
+		{"", "secrets", "get"},
+		{"", "secrets", "watch"},
+		{"", "configmaps", "delete"},
+		{"unknown.example.io", "unknowns", "list"},
+	}
+	for _, access := range allowed {
+		if !rulesAllow(rules, access[0], access[1], access[2]) {
+			t.Errorf("expected %s on %s.%s", access[2], access[1], access[0])
+		}
+	}
+	for _, access := range denied {
+		if rulesAllow(rules, access[0], access[1], access[2]) {
+			t.Errorf("unexpected %s on %s.%s", access[2], access[1], access[0])
+		}
+	}
+}
+
+func rulesAllow(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
+	contains := func(items []string, value string) bool {
+		for _, item := range items {
+			if item == value || item == "*" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, rule := range rules {
+		if contains(rule.APIGroups, group) && contains(rule.Resources, resource) && contains(rule.Verbs, verb) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestReconcileHarvesterReaderErrors(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	for _, resource := range []string{"clusterroles", "clusterrolebindings"} {
-		t.Run(resource, func(t *testing.T) {
+	for _, tc := range []struct {
+		resource string
+		name     string
+	}{
+		{resource: "clusterroles", name: constants.HarvesterInventoryRole},
+		{resource: "clusterrolebindings", name: constants.HarvesterInventoryRole},
+		{resource: "clusterroles", name: constants.HarvesterSecretsRole},
+		{resource: "clusterrolebindings", name: constants.HarvesterSecretsRole},
+	} {
+		t.Run(tc.resource+"/"+tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			s := FromCR(newShiftWise())
 			denied := errors.New("RBAC creation denied")
 			c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
 				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-					if _, ok := obj.(*rbacv1.ClusterRole); ok && resource == "clusterroles" && obj.GetName() == constants.HarvesterSecretsRole {
+					if _, ok := obj.(*rbacv1.ClusterRole); ok && tc.resource == "clusterroles" && obj.GetName() == tc.name {
 						return denied
 					}
-					if _, ok := obj.(*rbacv1.ClusterRoleBinding); ok && resource == "clusterrolebindings" && obj.GetName() == constants.HarvesterSecretsRole {
+					if _, ok := obj.(*rbacv1.ClusterRoleBinding); ok && tc.resource == "clusterrolebindings" && obj.GetName() == tc.name {
 						return denied
 					}
 					return c.Create(ctx, obj, opts...)

@@ -15,11 +15,14 @@ import (
 )
 
 func ReconcileConfigurations(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {
+	ls := labels(constants.ConfigurationsName, constants.ConfigurationsName)
+	if err := reconcileRuntimeSecret(ctx, c, scheme, owner, s); err != nil {
+		return err
+	}
 	if err := ReconcilePostgres(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
 	name := constants.ConfigurationsName
-	ls := labels(name, name)
 	sa := &corev1.ServiceAccount{ObjectMeta: objectMeta(name, s.Namespace, ls)}
 	if err := apply(ctx, c, scheme, owner, sa); err != nil {
 		return err
@@ -54,13 +57,16 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						Name:            name,
 						Image:           s.ConfigurationsImage,
 						ImagePullPolicy: corev1.PullIfNotPresent,
-						Env:             []corev1.EnvVar{envVar("TZ", s.TimeZone)},
-						EnvFrom:         []corev1.EnvFromSource{envFromSecret(s.PostgresSecret)},
-						Ports:           []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
-						LivenessProbe:   httpProbe("/q/health/live", 8000, 20, 10, 3, 3),
-						ReadinessProbe:  httpProbe("/q/health/ready", 8000, 10, 10, 3, 3),
-						StartupProbe:    httpProbe("/q/health/started", 8000, 5, 5, 3, 24),
-						Resources:       cpuMem("100m", "256Mi", "", "768Mi"),
+						Env: []corev1.EnvVar{
+							envVar("TZ", s.TimeZone),
+							secretEnv(constants.RuntimeTokenKey, constants.RuntimeSecretName, constants.RuntimeTokenKey),
+						},
+						EnvFrom:        []corev1.EnvFromSource{envFromSecret(s.PostgresSecret)},
+						Ports:          []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
+						LivenessProbe:  httpProbe("/q/health/live", 8000, 20, 10, 3, 3),
+						ReadinessProbe: httpProbe("/q/health/ready", 8000, 10, 10, 3, 3),
+						StartupProbe:   httpProbe("/q/health/started", 8000, 5, 5, 3, 24),
+						Resources:      resourcesFor(s, resourceConfigurations),
 					}},
 				},
 			},

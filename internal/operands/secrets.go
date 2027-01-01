@@ -2,6 +2,7 @@ package operands
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 
@@ -9,7 +10,17 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
+
+func reconcileRuntimeSecret(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {
+	secret := &corev1.Secret{
+		ObjectMeta: objectMeta(constants.RuntimeSecretName, s.Namespace, labels(constants.ConfigurationsName, constants.ConfigurationsName)),
+		Type:       corev1.SecretTypeOpaque,
+	}
+	return reconcileGeneratedSecret(ctx, c, scheme, owner, secret, constants.RuntimeTokenKey, rand.Reader)
+}
 
 // reconcileGeneratedSecret preserves existing credentials and only uses randomness
 // when a Secret needs to be created. The source must be crypto/rand.Reader in production.

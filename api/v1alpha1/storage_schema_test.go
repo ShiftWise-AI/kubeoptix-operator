@@ -47,6 +47,21 @@ func TestStorageSizeSchema(t *testing.T) {
 					t.Fatal("an explicitly empty timeZone must be rejected")
 				}
 			})
+			t.Run("analyzer.llmTimeoutSeconds", func(t *testing.T) {
+				analyzer := spec.Properties["analyzer"]
+				for _, required := range analyzer.Required {
+					if required == "llmTimeoutSeconds" {
+						t.Fatal("llmTimeoutSeconds must remain optional for existing instances")
+					}
+				}
+				timeout := analyzer.Properties["llmTimeoutSeconds"]
+				if timeout.Type != "integer" || timeout.Default == nil || string(timeout.Default.Raw) != "180" {
+					t.Fatalf("unexpected llmTimeoutSeconds schema: %+v", timeout)
+				}
+				if timeout.Minimum == nil || *timeout.Minimum != 1 {
+					t.Fatal("llmTimeoutSeconds must be positive")
+				}
+			})
 			storage := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["storage"]
 			for _, required := range storage.Required {
 				if required == "size" {

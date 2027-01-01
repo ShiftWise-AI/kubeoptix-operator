@@ -33,14 +33,19 @@ const (
 	AnalyzerRoute  = "analyzer"
 	DashboardRoute = "kubeoptix-dashboard"
 
-	SharedServiceAccount = "shiftwisea-ai-user"
-	ClusterReaderRole    = "cluster-reader"
-	HarvesterSecretsRole = "harvester-secrets-reader"
+	SharedServiceAccount    = "shiftwisea-ai-user"
+	HarvesterServiceAccount = "kubeoptix-harvester"
+	ClusterReaderRole       = "cluster-reader"
+	HarvesterInventoryRole  = "harvester-inventory-reader"
+	HarvesterSecretsRole    = "harvester-secrets-reader"
 
 	DataClaimName      = "harvester-app-data"
 	PostgresSecretName = "kubeoptix-db"
+	RuntimeSecretName  = "kubeoptix-configurations-runtime"
 	DashboardConfigMap = "kubeoptix-dashboard-env"
 	DashboardContainer = "dashboard"
+
+	RuntimeTokenKey = "KUBEOPTIX_INTERNAL_RUNTIME_TOKEN"
 
 	DashboardServiceAccount = "kubeoptix-dashboard"
 	DashboardOAuthSecret    = "kubeoptix-dashboard-oauth"

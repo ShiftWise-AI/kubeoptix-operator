@@ -20,11 +20,21 @@ func ReadyCount(ctx context.Context, c client.Client, s Settings) (ready, desire
 			}
 			return ready, desired, fmt.Errorf("read readiness of StatefulSet %s/%s: %w", s.Namespace, name, getErr)
 		}
-		if sts.Status.ReadyReplicas >= 1 {
+		if statefulSetRolloutReady(sts) {
 			ready++
 		}
 	}
 	return ready, desired, nil
+}
+
+func statefulSetRolloutReady(sts *appsv1.StatefulSet) bool {
+	desired := int32(1)
+	if sts.Spec.Replicas != nil {
+		desired = *sts.Spec.Replicas
+	}
+	return sts.Status.ReadyReplicas >= desired &&
+		sts.Status.ObservedGeneration >= sts.Generation &&
+		sts.Status.CurrentRevision == sts.Status.UpdateRevision
 }
 
 func Phase(ready, desired int, recErr error) string {

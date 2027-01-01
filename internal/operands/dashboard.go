@@ -159,7 +159,7 @@ func dashboardSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							Ports:           []corev1.ContainerPort{{Name: "http", ContainerPort: 8080, Protocol: corev1.ProtocolTCP}},
 							ReadinessProbe:  httpProbe("/healthz", 8080, 3, 10, 2, 3),
 							LivenessProbe:   httpProbe("/healthz", 8080, 10, 20, 2, 3),
-							Resources:       cpuMem("50m", "64Mi", "500m", "256Mi"),
+							Resources:       resourcesFor(s, resourceDashboard),
 							SecurityContext: &corev1.SecurityContext{
 								AllowPrivilegeEscalation: boolPtr(false),
 								Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
@@ -193,7 +193,7 @@ func dashboardSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 								{Name: "tls", MountPath: "/etc/tls/private", ReadOnly: true},
 								{Name: "oauth-secret", MountPath: "/etc/proxy/secrets", ReadOnly: true},
 							},
-							Resources: cpuMem("50m", "64Mi", "200m", "128Mi"),
+							Resources: resourcesFor(s, resourceOAuthProxy),
 							SecurityContext: &corev1.SecurityContext{
 								AllowPrivilegeEscalation: boolPtr(false),
 								Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},

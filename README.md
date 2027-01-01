@@ -145,6 +145,45 @@ When `accessModes` is omitted, the Operator selects the named StorageClass, or t
 
 RWO permits access from multiple pods only when they run on the same node. On a multi-node cluster, ensure all shared-volume consumers can run on that node or use a genuinely shared RWX backend. An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
 
+### Operator alignment discovery
+
+The following is a **proposal**, not current configuration or permission to upgrade images. It records the investigation for [#128](https://github.com/ShiftWise-AI/kubeoptix-operator/issues/128). The Operator `develop` baseline is [2235a880](https://github.com/ShiftWise-AI/kubeoptix-operator/tree/2235a880dabceea4e818aa2e106cae9a77733aaa); the component images are pinned by tag and digest in [settings.go](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands/settings.go). A branch commit or release note alone does not establish that a pinned image includes a change. Verify release-to-image provenance and exercise the complete version combination before rollout.
+
+#### Resource configuration proposal
+
+Today resources are hard-coded, not fields in `ShiftWise`. The compatibility baseline below is per container, not per pod; `—` means **no CPU limit**, not zero or an implicit limit. Kubernetes admission policies such as LimitRange may independently affect the admitted pod. Sources: [operand builders](https://github.com/ShiftWise-AI/kubeoptix-operator/tree/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands) and [cpuMem](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands/resources.go).
+
+| Container | CPU request | Memory request | CPU limit | Memory limit |
+| :--- | :--- | :--- | :--- | :--- |
+| Harvester | 500m | 1Gi | 2000m | 4Gi |
+| Analyzer | 250m | 512Mi | 1000m | 2Gi |
+| Configurations | 100m | 256Mi | — | 768Mi |
+| Core AI | 500m | 1Gi | 2000m | 4Gi |
+| Dashboard | 50m | 64Mi | 500m | 256Mi |
+| Dashboard OAuth proxy | 50m | 64Mi | 200m | 128Mi |
+| Reporter | 500m | 1Gi | 2000m | 4Gi |
+| PostgreSQL (while retained) | 100m | 256Mi | — | 512Mi |
+
+Propose optional per-container `spec.resources` entries with CPU and memory `requests` and `limits`, including separate OAuth proxy and PostgreSQL entries. For a missing entry or individual quantity, merge with the corresponding baseline above; never infer a CPU limit for Configurations or PostgreSQL. An explicitly supplied value wins. Use Kubernetes quantity parsing and reject malformed or negative quantities and any resolved request greater than its corresponding limit. Define and test how to explicitly remove an existing default limit before exposing that operation; omission alone means baseline. Do not silently clamp or overwrite user input. Validate the **resolved** combination, including a partial override that conflicts with a default.
+
+Populate concrete defaults in the creation experience, including the OLM `alm-examples`/form and sample, while retaining controller-side defaults for old CRs and partially specified objects. Avoid schema defaults that materialize an unwanted CPU limit or unexpectedly change stored CRs. Rebuild StatefulSet pod templates from the resolved CR so a change rolls pods; a direct manual workload edit is currently overwritten by reconciliation, and is not an override. Add CRD schema and validation, generated deepcopy/manifests, CSV descriptors, bundle, examples and documentation together; test upgrades and rollback with old and partially populated CRs. Rollback to an older CRD may prune new fields: preserve/export the CR before downgrade and document restoration rather than promising lossless rollback.
+
+#### Time zone proposal
+
+Keep `spec.timeZone` as the sole source, default `America/Sao_Paulo`; do not introduce a second setting. The [API](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/api/v1alpha1/shiftwise_types.go) requires a nonempty string but does **not** validate that it is an IANA zone. The [CSV](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/config/manifests/bases/shiftwise-operator.clusterserviceversion.yaml) includes a text descriptor and default in `alm-examples`; actual console behavior needs an OpenShift test. The Operator injects `TZ` into all six modules, PostgreSQL and the OAuth proxy; Dashboard also receives it via ConfigMap. [Reconciliation](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands/apply.go) updates the StatefulSet template, so a changed value should trigger its normal rollout; verify on a cluster, including single-replica interruption and readiness.
+
+Validate against an up-to-date IANA database, not just a regular expression. A webhook with its own availability and upgrade implications, or reconciliation with a clear status condition and no workload update on invalid input, are alternatives; choose and document one, including behavior for previously accepted invalid values. Verify that every pinned and target image has suitable timezone data and that its runtime actually honors `TZ`, including the browser-side Dashboard, PostgreSQL and proxy. Environment injection alone does not prove that reports, Java, Python, JavaScript or database sessions use the requested zone. Test `UTC`, `America/Sao_Paulo`, a DST-observing zone and invalid/unknown names. Store timestamps as unambiguous UTC instants; apply the user's zone for presentation without rewriting historical data. Existing #65 covered injection, not these runtime guarantees.
+
+#### Configurations storage migration proposal
+
+The current [Configurations workload](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands/configurations.go) provisions PostgreSQL, passes its Secret and mounts neither the shared claim nor an application encryption key. The [PostgreSQL StatefulSet](https://github.com/ShiftWise-AI/kubeoptix-operator/blob/2235a880dabceea4e818aa2e106cae9a77733aaa/internal/operands/postgres.go) uses its own claim template. The new file-backed implementation must not be substituted for the pinned image without a tested migration; no database or PVC deletion is implied.
+
+1. Inventory all stored settings and credentials, API/schema versions, PVC ownership/reclaim policies and consumers. Establish a maintenance window, stop writers and take consistent, access-controlled backups of PostgreSQL, its credentials, the shared PVC and the encryption Secret/key; test restoration in isolation. Keep keys out of CRs, manifests, status and logs.
+2. Before cutover, define a supported exporter/importer or explicit manual migration for **every** persisted setting and credential, with a reversible mapping and verification of counts, nonsecret fields and credential usability without printing credentials. The new service does not automatically migrate PostgreSQL data; block cutover if a complete mapping or a safe verification is unavailable.
+3. Provision a durable, restricted Secret/key once, never regenerate it on reconciliation or upgrade, and back it up separately with access control and recovery/rotation procedures. Mount the shared PVC and key using the released component's documented contract; verify arbitrary OpenShift UID, directory ownership/mode, RWX/RWO scheduling and single-writer semantics. A missing or unreadable key or data must fail safely, not initialize over existing data.
+4. With writes quiesced, import into a separate target, verify data and both Analyzer/Core AI/Dashboard API flows, then switch the service to the tested image and resume writes. Record the cutover point and monitor readiness and application behavior. Retain the old image, database, PVC and credentials throughout the rollback window.
+5. To roll back after writes to the new store, first stop writers and reconcile or export **all post-cutover changes** back to PostgreSQL using a tested reverse migration. If none exists, rollback means restoring a consistent pre-cutover backup with an explicitly accepted loss window; it is not automatically lossless. Verify the restored service and clients before reopening writes. Only consider eventual database decommission after validated backups/restores, compatibility checks, a defined retention period, rollback approval and an explicit separate decision.
+
 ## Usage & Examples
 
 Alternatively, create the sample resource from a local checkout. The sample creates the instance in `openshift-operators`; the Operator creates `shiftwise-ai`:

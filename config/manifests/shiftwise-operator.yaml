@@ -317,8 +317,8 @@ spec:
               timeZone:
                 default: America/Sao_Paulo
                 description: |-
-                  TimeZone sets the TZ environment variable for all application StatefulSets.
-                  Use an IANA time zone name, for example America/Sao_Paulo or UTC.
+                  TimeZone sets the IANA time zone used by all application containers.
+                  Invalid names are reported in status without replacing the last valid workloads.
                 minLength: 1
                 type: string
             type: object

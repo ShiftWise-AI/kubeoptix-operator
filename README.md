@@ -134,7 +134,7 @@ Use the `ShiftWise` custom resource to configure shared storage, the time zone, 
 | `spec.storage.accessModes` | Determined from StorageClass annotation, or RWX for CRC hostpath | Explicit access mode for a newly created shared claim |
 | `spec.storage.storageClassName` | Cluster default | StorageClass for a newly created PVC |
 | `spec.storage.existingClaim` | — | Reuse an existing PVC instead of creating one |
-| `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to application StatefulSets |
+| `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to all application containers |
 | `spec.analyzer.llmTimeoutSeconds` | `180` | Timeout in seconds for Analyzer HTTP calls to LLM providers |
 
 Example:
@@ -234,7 +234,7 @@ Additional instances report `Error` without installing components and can be
 retried after the existing installation has been fully removed. The default
 installation watches all namespaces.
 
-Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator's suggested default time zone is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate.
+Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator validates the resolved name against its embedded IANA database, independently of the host image. The suggested default is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate. Invalid names set `status.phase` to `Error` and the `InvalidTimeZone` condition without replacing the last valid workload templates. Existing CRs that omit the field continue to use the default.
 
 `spec.resources` can override CPU and memory requests or limits for each managed container. Omitted fields retain the compatibility defaults; partial overrides do not replace other values. For example, this removes the default Dashboard CPU limit while retaining every other default:
 
@@ -362,26 +362,17 @@ Changing an effective resource value changes the StatefulSet pod template and ca
 
 When upgrading, existing CRs without `spec.resources` continue using the compatibility defaults. User-authored overrides remain in the CR and are resolved on every reconciliation; they are not copied into Operator-managed objects. Do not downgrade the CRD to a version that does not declare these fields: an API write against the older structural schema can prune them, and an older Operator will ignore them. Back up the CRs, retain the newer CRD, and upgrade the Operator before changing resource settings when rollback is required.
 
-## Time Zone Proposal
+## Time Zones
 
-Keep `spec.timeZone` as the only user source. The default remains `America/Sao_Paulo`, and omission continues to resolve to that value for existing and new CRs. The Operator already places `TZ` in Harvester, Analyzer, Configurations, Core AI, Dashboard, Reporter, PostgreSQL, and the OAuth proxy, and a change updates pod templates.
+`spec.timeZone` is the only user-configurable time zone source. Omission resolves to `America/Sao_Paulo` for existing and new CRs. Reconciliation validates the resolved value with the Go IANA database embedded by the Operator. Explicit empty values remain rejected by the CRD, while invalid legacy values that predate this validation are reported through `status.phase: Error` and the `InvalidTimeZone` condition. No managed workload is updated until the value is valid again.
 
-Runtime verification is still incomplete:
+The same value is propagated as `TZ` to Harvester, Analyzer, Configurations, Core AI, Dashboard, Reporter, PostgreSQL, and the OAuth proxy. It is also present in the Dashboard ConfigMap. The direct pod-template environment values cause affected StatefulSets to roll out when the time zone changes.
 
-- The reviewed Containerfiles use UBI, Java, Node.js, and Python but do not explicitly install or verify `tzdata`. The effective zone database and DST behavior of each published digest must be tested in its image.
-- Java and Python/OpenShift runtimes must be tested with `UTC`, `America/Sao_Paulo`, and a DST zone such as `Europe/Lisbon`. PostgreSQL and OAuth proxy need equivalent runtime checks.
-- Dashboard date formatting currently uses `Intl.DateTimeFormat` without an explicit `timeZone` option. A browser therefore uses its own zone, not the Node.js process `TZ`; server-side propagation cannot alone meet the presentation requirement.
+Historical timestamps remain absolute instants and are never converted or rewritten in persistent data. Time zone selection controls runtime interpretation and presentation only. Locale and time zone are independent: Dashboard presentation must use the configured IANA name as the `Intl.DateTimeFormat` `timeZone` while preserving the original instant.
 
-Use the following policy:
+The six pinned Quay application digests and their current `latest` tags were runtime-checked for `UTC`, `America/Sao_Paulo`, and the July daylight-saving offset in `Europe/Lisbon`. Their Python, Java, Node.js, and system `date` checks all resolved `+0000`, `-0300`, and `+0100`, respectively; each `latest` tag resolved to its pinned digest. The PostgreSQL and OAuth proxy images produced the same offsets in OpenShift.
 
-1. Validate the value with `time.LoadLocation`. Embed the Go IANA database with `time/tzdata` so Operator validation does not depend on the host image.
-2. Reject an invalid value during reconciliation, set an `InvalidTimeZone` condition with the field path, and do not replace the last valid workload template. A new instance with an invalid value remains non-ready.
-3. Preserve historical timestamps as absolute instants. Collection and generated metadata should continue to include UTC or an offset; do not rewrite stored timestamps when the display zone changes.
-4. Propagate the same value to every applicable container. Any generated ConfigMap hash or direct environment value must participate in rollout detection.
-5. Deliver the value to the browser through a non-secret runtime contract and pass it as the `timeZone` option to `Intl.DateTimeFormat`. Locale controls language and date shape; the IANA zone controls presentation time.
-6. Verify an update produces one rollout per affected workload and leaves readiness, reports, downloads, database timestamps, proxy logs, and Dashboard display consistent.
-
-The CRD's current `MinLength=1` is necessary but cannot prove an IANA identifier. Admission CEL is not a reliable complete timezone registry, so executable validation should be in reconciliation. Tests cover omitted, `UTC`, `America/Sao_Paulo`, a DST transition, malformed values, fixed-offset-only values, invalid legacy CRs, update rollout, and current/candidate images. CRD/OLM/example changes and implementation belong to #133.
+IANA validation does not prove that a newly published container image contains compatible `tzdata`. The published Dashboard bundle uses `Intl.DateTimeFormat` without an explicit `timeZone` option, so its browser presentation still follows the client's zone rather than `spec.timeZone`. A future Dashboard release must expose this non-secret value to the client and pass it to `Intl.DateTimeFormat`; rollout, readiness, report, download, database timestamp, proxy-log, and browser-display verification must be repeated for any distinct candidate digest.
 
 ## Development & Testing
 

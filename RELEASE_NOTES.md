@@ -10,8 +10,7 @@
 - Added optional per-container CPU and memory requests and limits for Harvester,
   Analyzer, Configurations, Core AI, Dashboard, OAuth proxy, Reporter, and
   PostgreSQL.
-- Added proposals for safe Configurations storage migration and IANA time zone
-  validation and rollout.
+- Added a proposal for safe Configurations storage migration.
 - Added provider-aware runtime settings rollout support without exposing provider
   credentials in the custom resource, workloads, ConfigMaps, or status.
 - Added a stable Secret-backed internal runtime token shared by Configurations
@@ -20,6 +19,9 @@
   ClusterRole for optional OpenShift, networking, monitoring, autoscaling, and
   storage APIs.
 - Added positive and negative authorization tests for generated Harvester RBAC.
+- Added embedded IANA time zone validation with clear `InvalidTimeZone` status
+  conditions, preservation of the last valid workload templates, and embedded
+  daylight-saving rules.
 
 ### Changed
 
@@ -33,6 +35,9 @@
 - Reject invalid, non-positive, or inconsistent resource quantities before
   updating workloads, preserving the last applied pod templates and reporting
   the invalid field in status conditions.
+- Validated the resolved `spec.timeZone` before reconciliation. Invalid names
+  preserve existing workloads; valid updates roll every affected container,
+  PostgreSQL, and OAuth proxy.
 - Documented compatible component versions and administrator-managed DNS and
   HTTPS egress requirements for supported AI providers.
 - Added resource defaults to OLM creation examples and documented upgrade and
@@ -42,3 +47,7 @@
   service account while retaining OpenShift `cluster-reader` access.
 - Documented the Harvester permissions, optional API behavior, and Secret
   handling requirements for OpenShift 4.18 through 4.22.
+- Documented runtime timezone results for all published application images,
+  PostgreSQL, and the OAuth proxy, including DST behavior and digest checks.
+- Documented that the published Dashboard still requires an explicit browser
+  `timeZone` option before `spec.timeZone` controls browser presentation.

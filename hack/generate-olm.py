@@ -81,7 +81,11 @@ def spec_descriptors() -> list:
         {
             "path": "timeZone",
             "displayName": "Time zone",
-            "description": "IANA time zone shared by all StatefulSets (TZ). Defaults to America/Sao_Paulo.",
+            "description": (
+                "IANA time zone shared by all application containers and the Dashboard runtime. "
+                "Invalid names are reported in status without replacing valid workloads. "
+                "Defaults to America/Sao_Paulo."
+            ),
             "x-descriptors": ["urn:alm:descriptor:com.tectonic.ui:text"],
         }
     ]

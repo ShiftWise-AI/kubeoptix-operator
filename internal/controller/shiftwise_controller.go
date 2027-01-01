@@ -86,6 +86,14 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
+	if err := operands.ValidateTimeZone(settings.TimeZone); err != nil {
+		statusErr := r.patchStatusWithTimeZone(ctx, instance, "Error", "0/7", err.Error(), false)
+		if statusErr != nil {
+			return ctrl.Result{}, errors.Join(err, statusErr)
+		}
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
+	}
+
 	if err := operands.ResolveResourceSettings(&settings, instance.Spec.Resources); err != nil {
 		statusErr := r.patchStatus(ctx, instance, "Error", "0/7", err.Error())
 		if statusErr != nil {
@@ -174,6 +182,15 @@ func (r *ShiftWiseReconciler) fail(ctx context.Context, instance *shiftwisev1alp
 }
 
 func (r *ShiftWiseReconciler) patchStatus(ctx context.Context, instance *shiftwisev1alpha1.ShiftWise, phase, ready, message string) error {
+	return r.patchStatusWithTimeZone(ctx, instance, phase, ready, message, true)
+}
+
+func (r *ShiftWiseReconciler) patchStatusWithTimeZone(
+	ctx context.Context,
+	instance *shiftwisev1alpha1.ShiftWise,
+	phase, ready, message string,
+	timeZoneValid bool,
+) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &shiftwisev1alpha1.ShiftWise{}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(instance), latest); err != nil {
@@ -190,6 +207,23 @@ func (r *ShiftWiseReconciler) patchStatus(ctx context.Context, instance *shiftwi
 			Status:             conditionStatus,
 			Reason:             phase,
 			Message:            message,
+			ObservedGeneration: latest.Generation,
+		}) {
+			changed = true
+		}
+		invalidTimeZoneStatus := metav1.ConditionFalse
+		invalidTimeZoneReason := "ValidTimeZone"
+		invalidTimeZoneMessage := fmt.Sprintf("spec.timeZone resolved to a valid IANA time zone %q", operands.FromCR(latest).TimeZone)
+		if !timeZoneValid {
+			invalidTimeZoneStatus = metav1.ConditionTrue
+			invalidTimeZoneReason = "InvalidTimeZone"
+			invalidTimeZoneMessage = message
+		}
+		if apimeta.SetStatusCondition(&latest.Status.Conditions, metav1.Condition{
+			Type:               "InvalidTimeZone",
+			Status:             invalidTimeZoneStatus,
+			Reason:             invalidTimeZoneReason,
+			Message:            invalidTimeZoneMessage,
 			ObservedGeneration: latest.Generation,
 		}) {
 			changed = true

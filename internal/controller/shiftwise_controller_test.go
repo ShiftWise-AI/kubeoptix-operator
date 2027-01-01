@@ -308,3 +308,67 @@ func TestReconcileInvalidResourcesPreservesLastAppliedWorkload(t *testing.T) {
 		t.Fatalf("invalid update changed workload resources: %v", workload.Spec.Template.Spec.Containers[0].Resources)
 	}
 }
+
+func TestReconcileInvalidTimeZonePreservesLastAppliedWorkload(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, shiftwisev1alpha1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instance := &shiftwisev1alpha1.ShiftWise{
+		ObjectMeta: metav1.ObjectMeta{Name: "shiftwise", Namespace: "shiftwise-ai", Generation: 2, Finalizers: []string{constants.Finalizer}},
+		Spec: shiftwisev1alpha1.ShiftWiseSpec{
+			TimeZone: "Mars/Olympus",
+		},
+	}
+	existing := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName, Namespace: constants.DefaultNamespace, Labels: map[string]string{
+			"app.kubernetes.io/managed-by": constants.ManagedBy,
+			"app.kubernetes.io/part-of":    constants.AppName,
+		}},
+		Spec: appsv1.StatefulSetSpec{
+			Template: corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{
+					Name: constants.HarvesterName,
+					Env:  []corev1.EnvVar{{Name: "TZ", Value: "America/Sao_Paulo"}},
+				}}},
+			},
+		},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(instance).WithObjects(instance, existing).Build()
+	r := &ShiftWiseReconciler{Client: c, Scheme: scheme}
+	key := client.ObjectKeyFromObject(instance)
+	result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RequeueAfter != requeueAfter {
+		t.Fatalf("result = %+v, want time zone validation retry", result)
+	}
+	got := &shiftwisev1alpha1.ShiftWise{}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != "Error" || !strings.Contains(got.Status.Message, "spec.timeZone") {
+		t.Fatalf("unexpected status: %+v", got.Status)
+	}
+	condition := apimeta.FindStatusCondition(got.Status.Conditions, "InvalidTimeZone")
+	if condition == nil || condition.Status != metav1.ConditionTrue ||
+		condition.Reason != "InvalidTimeZone" || !strings.Contains(condition.Message, "spec.timeZone") {
+		t.Fatalf("unexpected time zone condition: %+v", condition)
+	}
+	ready := apimeta.FindStatusCondition(got.Status.Conditions, "Ready")
+	if ready == nil || ready.Status != metav1.ConditionFalse {
+		t.Fatalf("unexpected readiness condition: %+v", ready)
+	}
+	workload := &appsv1.StatefulSet{}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(existing), workload); err != nil {
+		t.Fatal(err)
+	}
+	env := workload.Spec.Template.Spec.Containers[0].Env
+	if len(env) != 1 || env[0].Name != "TZ" || env[0].Value != "America/Sao_Paulo" {
+		t.Fatalf("invalid update changed workload time zone: %v", env)
+	}
+}

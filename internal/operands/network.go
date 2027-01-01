@@ -25,7 +25,7 @@ func ReconcileNetworkPolicies(ctx context.Context, c client.Client, scheme *runt
 			return fmt.Errorf("reconcile network policy %s: %w", policy.Name, err)
 		}
 	}
-	return nil
+	return deleteObsoleteNetworkPolicy(ctx, c, s, "kubeoptix-allow-"+constants.PostgresName)
 }
 
 func NetworkPolicyNames(s Settings) []string {
@@ -85,7 +85,6 @@ func networkPolicies(s Settings) []*networkingv1.NetworkPolicy {
 		if len(sources) > 0 {
 			policies = append(policies, allowPodIngress(s, constants.ConfigurationsName, 8000, sources...))
 		}
-		policies = append(policies, allowPodIngress(s, constants.PostgresName, 5432, constants.ConfigurationsName))
 	}
 	if s.Dashboard && s.Reporter {
 		policies = append(policies, allowPodIngress(s, constants.ReporterName, 8000, constants.DashboardName))
@@ -160,4 +159,23 @@ func enabledApplicationNames(s Settings) []string {
 		}
 	}
 	return names
+}
+
+func deleteObsoleteNetworkPolicy(ctx context.Context, c client.Client, s Settings, name string) error {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace},
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(policy), policy); err != nil {
+		if client.IgnoreNotFound(err) == nil {
+			return nil
+		}
+		return fmt.Errorf("read obsolete network policy %s: %w", name, err)
+	}
+	if err := checkInstallation(ctx, policy); err != nil {
+		return err
+	}
+	if err := c.Delete(ctx, policy); err != nil && client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("delete obsolete network policy %s: %w", name, err)
+	}
+	return nil
 }

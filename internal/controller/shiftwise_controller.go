@@ -89,7 +89,7 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	if err := operands.ValidateTimeZone(settings.TimeZone); err != nil {
-		statusErr := r.patchStatusWithTimeZone(ctx, instance, "Error", "0/7", err.Error(), false)
+		statusErr := r.patchStatusWithTimeZone(ctx, instance, "Error", "0/6", err.Error(), false)
 		if statusErr != nil {
 			return ctrl.Result{}, errors.Join(err, statusErr)
 		}
@@ -97,7 +97,7 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	if err := operands.ResolveResourceSettings(&settings, instance.Spec.Resources); err != nil {
-		statusErr := r.patchStatus(ctx, instance, "Error", "0/7", err.Error())
+		statusErr := r.patchStatus(ctx, instance, "Error", "0/6", err.Error())
 		if statusErr != nil {
 			return ctrl.Result{}, errors.Join(err, statusErr)
 		}

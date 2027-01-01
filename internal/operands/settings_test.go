@@ -135,11 +135,15 @@ func TestFromCRDefaults(t *testing.T) {
 	if !strings.HasPrefix(s.ReporterImage, "quay.io/parraes/kubeoptix-reporter:") {
 		t.Fatalf("reporter image = %q, want quay.io/parraes/kubeoptix-reporter with a version tag", s.ReporterImage)
 	}
+	const configurationsImage = "quay.io/parraes/kubeoptix-configurations:1.0.10@sha256:26c797ec362b84a45bb65a31b0ccdee4c049ed4a33d2299bc1cd69d450c19201"
+	if s.ConfigurationsImage != configurationsImage {
+		t.Fatalf("configurations image = %q, want %q", s.ConfigurationsImage, configurationsImage)
+	}
 	if !s.Harvester || !s.Configurations || !s.Analyzer || !s.CoreAI || !s.Reporter || !s.Dashboard {
 		t.Fatal("all components should be enabled by default")
 	}
-	if got := enabledComponents(s); len(got) != 7 {
-		t.Fatalf("enabled workloads = %d, want 7 (6 apps + postgres)", len(got))
+	if got := enabledComponents(s); len(got) != 6 {
+		t.Fatalf("enabled workloads = %d, want 6 applications", len(got))
 	}
 }
 

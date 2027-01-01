@@ -103,7 +103,7 @@ func enabledComponents(s Settings) []string {
 		names = append(names, constants.HarvesterName)
 	}
 	if s.Configurations {
-		names = append(names, constants.PostgresName, constants.ConfigurationsName)
+		names = append(names, constants.ConfigurationsName)
 	}
 	if s.Analyzer {
 		names = append(names, constants.AnalyzerName)

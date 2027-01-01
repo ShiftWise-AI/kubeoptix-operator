@@ -71,7 +71,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		CoreAIImage:         "quay.io/parraes/kubeoptix-core-ai:1.0.14@sha256:820d77f63c5784122ec8123c9441deffd5b98ed277cd2d66ec746ce70486f0e4",
 		ConfigurationsImage: "quay.io/parraes/kubeoptix-configurations:1.0.10@sha256:26c797ec362b84a45bb65a31b0ccdee4c049ed4a33d2299bc1cd69d450c19201",
 		ReporterImage:       "quay.io/parraes/kubeoptix-reporter:1.0.10@sha256:0197edb98cc55c2492651e55e29550cf34bb74ceb472e9610e85109862c9d23b",
-		DashboardImage:      "quay.io/parraes/kubeoptix-dashboard:1.0.11@sha256:79e8402346c7096f0c9f961c3d12730e55090bbecf120eb1b5766a95a1958329",
+		DashboardImage:      "quay.io/parraes/kubeoptix-dashboard:1.0.13@sha256:89a1158c43619aa5d0a0a11aab4873da900769b129aaef4286c06fb638dd99fe",
 		PostgresImage:       constants.DefaultPostgresImage,
 	}
 	return s

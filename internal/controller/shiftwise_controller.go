@@ -124,8 +124,13 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	var recErr error
+	if settings.Configurations {
+		recErr = operands.ReconcileConfigurationsStorageSecret(ctx, r.Client, r.Scheme, instance, settings)
+	}
 	if settings.Harvester {
-		recErr = operands.ReconcileHarvester(ctx, r.Client, r.Scheme, instance, settings)
+		if recErr == nil {
+			recErr = operands.ReconcileHarvester(ctx, r.Client, r.Scheme, instance, settings)
+		}
 	}
 	// Analyzer accepts the legacy settings response while a provider-aware
 	// Configurations rollout is still in progress, so update it first and

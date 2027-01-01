@@ -19,6 +19,9 @@ func ReconcileConfigurations(ctx context.Context, c client.Client, scheme *runti
 	if err := reconcileRuntimeSecret(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
+	if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, s); err != nil {
+		return err
+	}
 	if err := ReconcilePostgres(ctx, c, scheme, owner, s); err != nil {
 		return err
 	}
@@ -52,11 +55,17 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 			Replicas:    replicas(1),
 			Template: corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{
-					ServiceAccountName: name,
+					ServiceAccountName:           name,
+					AutomountServiceAccountToken: boolPtr(false),
+					SecurityContext: &corev1.PodSecurityContext{
+						RunAsNonRoot:   boolPtr(true),
+						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+					},
 					Containers: []corev1.Container{{
 						Name:            name,
 						Image:           s.ConfigurationsImage,
 						ImagePullPolicy: corev1.PullIfNotPresent,
+						SecurityContext: dropAllCaps(),
 						Env: []corev1.EnvVar{
 							envVar("TZ", s.TimeZone),
 							secretEnv(constants.RuntimeTokenKey, constants.RuntimeSecretName, constants.RuntimeTokenKey),
@@ -67,7 +76,30 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						ReadinessProbe: httpProbe("/q/health/ready", 8000, 10, 10, 3, 3),
 						StartupProbe:   httpProbe("/q/health/started", 8000, 5, 5, 3, 24),
 						Resources:      resourcesFor(s, resourceConfigurations),
+						VolumeMounts: []corev1.VolumeMount{
+							mount("app-data", "/app/data"),
+							{
+								Name:      "settings-key",
+								MountPath: "/run/secrets/kubeoptix",
+								ReadOnly:  true,
+							},
+						},
 					}},
+					Volumes: []corev1.Volume{
+						pvcVolume("app-data", s.ClaimName),
+						{
+							Name: "settings-key",
+							VolumeSource: corev1.VolumeSource{
+								Secret: &corev1.SecretVolumeSource{
+									SecretName: constants.StorageSecretName,
+									Items: []corev1.KeyToPath{{
+										Key:  constants.StorageKey,
+										Path: constants.StorageKey,
+									}},
+								},
+							},
+						},
+					},
 				},
 			},
 		},

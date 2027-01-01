@@ -3,14 +3,17 @@ package operands
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,6 +46,149 @@ func TestRandomAlphanumReadFailure(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) || got != "" {
 		t.Fatalf("expected empty result on short read, got length %d, error %v", len(got), err)
 	}
+}
+
+func TestRandomBase64(t *testing.T) {
+	t.Parallel()
+	value, err := randomBase64(32, bytes.NewReader(bytes.Repeat([]byte{42}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(decoded) != 32 {
+		t.Fatalf("generated key is not a Base64-encoded 32-byte value: %d bytes, %v", len(decoded), err)
+	}
+	_, err = randomBase64(32, bytes.NewReader([]byte{1}))
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("short random source error = %v, want %v", err, io.ErrUnexpectedEOF)
+	}
+}
+
+func TestReconcileStorageSecretPreservesAndValidatesKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := shiftwisev1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	owner := newShiftWise()
+	owner.UID = "owner-uid"
+	settings := FromCR(owner)
+
+	t.Run("stable after repeated reconciliation", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(scheme).Build()
+		for i := 0; i < 2; i++ {
+			if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+		secret := &corev1.Secret{}
+		key := client.ObjectKey{Name: constants.StorageSecretName, Namespace: settings.Namespace}
+		if err := c.Get(ctx, key, secret); err != nil {
+			t.Fatal(err)
+		}
+		value := secret.StringData[constants.StorageKey]
+		decoded, err := base64.StdEncoding.DecodeString(value)
+		if err != nil || len(decoded) != 32 {
+			t.Fatalf("stored key is invalid: %d bytes, %v", len(decoded), err)
+		}
+		if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err != nil {
+			t.Fatal(err)
+		}
+		again := &corev1.Secret{}
+		if err := c.Get(ctx, key, again); err != nil {
+			t.Fatal(err)
+		}
+		if again.StringData[constants.StorageKey] != value {
+			t.Fatal("storage key changed during reconciliation")
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		data map[string][]byte
+	}{
+		{name: "missing key"},
+		{name: "malformed key", data: map[string][]byte{constants.StorageKey: []byte("not-base64")}},
+		{name: "wrong key length", data: map[string][]byte{constants.StorageKey: []byte(base64.StdEncoding.EncodeToString([]byte("short")))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: constants.StorageSecretName, Namespace: settings.Namespace},
+				Data:       tc.data,
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existing).Build()
+			if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err == nil {
+				t.Fatal("invalid storage secret was accepted")
+			}
+			got := &corev1.Secret{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(existing), got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Data, tc.data) {
+				t.Fatal("invalid storage secret was replaced or modified")
+			}
+		})
+	}
+
+	t.Run("removes installation owner reference", func(t *testing.T) {
+		existing := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      constants.StorageSecretName,
+				Namespace: settings.Namespace,
+				OwnerReferences: []metav1.OwnerReference{{
+					UID: owner.UID,
+				}},
+			},
+			Data: map[string][]byte{
+				constants.StorageKey: []byte(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))),
+			},
+		}
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existing).Build()
+		if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err != nil {
+			t.Fatal(err)
+		}
+		got := &corev1.Secret{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(existing), got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.OwnerReferences) != 0 {
+			t.Fatal("persistent storage Secret remains owned by the installation")
+		}
+	})
+
+	t.Run("existing file-backed data requires restored key", func(t *testing.T) {
+		claim := &corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: settings.ClaimName, Namespace: settings.Namespace},
+		}
+		workload := &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: constants.ConfigurationsName, Namespace: settings.Namespace},
+		}
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(claim, workload).Build()
+		if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err == nil {
+			t.Fatal("missing key was generated for existing file-backed data")
+		}
+	})
+
+	t.Run("legacy database workload can receive key", func(t *testing.T) {
+		claim := &corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: settings.ClaimName, Namespace: settings.Namespace},
+		}
+		workload := configurationsSTS(settings, nil)
+		workload.Spec.Template.Spec.Volumes = nil
+		workload.Spec.Template.Spec.Containers[0].VolumeMounts = nil
+		workload.Spec.Template.Spec.Containers[0].EnvFrom = []corev1.EnvFromSource{envFromSecret(settings.PostgresSecret)}
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(claim, workload).Build()
+		if err := ReconcileConfigurationsStorageSecret(ctx, c, scheme, owner, settings); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestReconcileGeneratedSecrets(t *testing.T) {

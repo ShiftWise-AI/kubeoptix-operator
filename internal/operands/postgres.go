@@ -18,7 +18,7 @@ import (
 func ReconcilePostgres(ctx context.Context, c client.Client, scheme *runtime.Scheme, owner client.Object, s Settings) error {
 	name := constants.PostgresName
 	ls := labels(name, name)
-	if err := reconcileGeneratedSecret(ctx, c, scheme, owner, postgresSecret(s, ls), "POSTGRESQL_PASSWORD", rand.Reader); err != nil {
+	if err := reconcilePersistentGeneratedSecret(ctx, c, scheme, owner, postgresSecret(s, ls), "POSTGRESQL_PASSWORD", rand.Reader); err != nil {
 		return err
 	}
 	sa := &corev1.ServiceAccount{ObjectMeta: objectMeta(name, s.Namespace, ls)}

@@ -9,7 +9,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -61,8 +60,12 @@ func TestInstallationOutsideNamespaceCreatesTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileUntilDeleted(t, r, got)
-	if err := c.Get(ctx, client.ObjectKey{Name: constants.DefaultNamespace}, &corev1.Namespace{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("operator-created target namespace not cleaned up: %v", err)
+	if err := c.Get(ctx, client.ObjectKey{Name: constants.DefaultNamespace}, &corev1.Namespace{}); err != nil {
+		t.Fatalf("target namespace was not retained with persistent data: %v", err)
+	}
+	claim := &corev1.PersistentVolumeClaim{}
+	if err := c.Get(ctx, client.ObjectKey{Name: constants.DataClaimName, Namespace: constants.DefaultNamespace}, claim); err != nil {
+		t.Fatalf("shared PVC was not retained: %v", err)
 	}
 }
 

@@ -20,6 +20,10 @@
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Usage & Examples](#usage--examples)
+- [Component Contract Investigation](#component-contract-investigation)
+- [Configurations Storage Migration Proposal](#configurations-storage-migration-proposal)
+- [Resource Configuration Proposal](#resource-configuration-proposal)
+- [Time Zone Proposal](#time-zone-proposal)
 - [Development & Testing](#development--testing)
 - [Contributing](#contributing)
 - [Security](#security)
@@ -181,6 +185,135 @@ Changing `spec.timeZone` updates the pod templates and triggers a rolling update
 > Deleting a `ShiftWise` instance while the Operator is running deletes its PostgreSQL and Operator-created shared PVCs. Depending on the volume reclaim policy, stored data may be permanently deleted. A claim supplied with `spec.storage.existingClaim` is retained. The Operator may also delete a namespace it created, including other resources added to it. Back up required data before deletion.
 
 Pre-existing namespaces and namespaces containing the Operator, the instance, another ShiftWise instance, or an existing claim are retained. Cleanup can remain blocked by API errors, resource finalizers, or ambiguous legacy ownership; inspect the Operator logs before retrying.
+
+## Component Contract Investigation
+
+This section records discovery for issue #128. It does not promote `develop` images: the Operator remains pinned to its reviewed tag-and-digest references until a published image and its cross-module contract pass validation.
+
+### Reviewed revisions
+
+| Repository | Reviewed `develop` revision |
+| :--- | :--- |
+| Operator | [`2235a880dabceea4e818aa2e106cae9a77733aaa`](https://github.com/ShiftWise-AI/kubeoptix-operator/tree/2235a880dabceea4e818aa2e106cae9a77733aaa) |
+| Analyzer | [`904a9861a2862cdd1f3e44acfa367098db2b0db5`](https://github.com/ShiftWise-AI/kubeoptix-analyzer/tree/904a9861a2862cdd1f3e44acfa367098db2b0db5) |
+| Configurations | [`2074e114eea8b3cb58ff1ae8ee69f2a587a8e209`](https://github.com/ShiftWise-AI/kubeoptix-configurations/tree/2074e114eea8b3cb58ff1ae8ee69f2a587a8e209) |
+| Core AI | [`76416ab129fe117e2f952893f5724d5f76415722`](https://github.com/ShiftWise-AI/kubeoptix-core-ai/tree/76416ab129fe117e2f952893f5724d5f76415722) |
+| Dashboard | [`1d18f155c4eb9d605c3f5de2a3625d5ae017218d`](https://github.com/ShiftWise-AI/kubeoptix-dashboard/tree/1d18f155c4eb9d605c3f5de2a3625d5ae017218d) |
+| Harvester | [`d756b777099c4addeb3a3570822121dd15d91cfb`](https://github.com/ShiftWise-AI/kubeoptix-harvester/tree/d756b777099c4addeb3a3570822121dd15d91cfb) |
+| Reporter | [`464c06c722be14b0d37916a2e8dbd7e1cf28d23b`](https://github.com/ShiftWise-AI/kubeoptix-reporter/tree/464c06c722be14b0d37916a2e8dbd7e1cf28d23b) |
+
+None of the reviewed `develop` revisions is contained in the corresponding release tag used by the Operator. Image promotion must therefore verify published digests and compatibility rather than copy the untagged `develop` state.
+
+### Pinned images and contract matrix
+
+| Module | Operator image | `develop` evidence and difference | Current Operator impact | Priority and action |
+| :--- | :--- | :--- | :--- | :--- |
+| Harvester | `quay.io/parraes/kubeoptix-harvester:1.0.12@sha256:01d5e52e22efbec3ed4ebd9cd7fac711274f16406293ada5ac506997f9bdc1ac` | The [deployment](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/statefulset.yaml) adds Configurations lookup and bounded settings timeout; the chart adds read-only [SCC/RBAC](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-security-context.yaml), [network policy](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-network-isolation.yaml), and additional storage/monitoring inventories. | The URL has a matching in-cluster default, but the Operator does not declare the two new environment variables and does not grant all of the candidate chart's permissions. The pinned image is unaffected by these unreleased changes. | High: #132 for least-privilege RBAC; #134 for image, endpoint, optional-CRD, and end-to-end compatibility. |
+| Analyzer | `quay.io/parraes/kubeoptix-analyzer:1.0.10@sha256:5faec3b57a03cfe0468b40bdec53db70aa85908eaf4831b40733472667533f88` | The [chart](https://github.com/ShiftWise-AI/kubeoptix-analyzer/blob/904a9861a2862cdd1f3e44acfa367098db2b0db5/helm/kubeoptix-analyzer/templates/statefulset.yaml) retains the shared PVC and `SYSTEM_SETTINGS_URL`. Candidate code publishes deterministic report, appendix, and asset manifests to Configurations and changes the default LLM timeout to 180 seconds while preserving an environment override. | The URL and `/app/data` mount remain compatible. Publication requires the new Configurations storage contract and its versioned document APIs; it cannot be validated by changing the Analyzer image alone. Timeout configuration is intentionally tracked separately. | High: #134 for publication and cross-version flow; #126 for Operator-managed timeout. Avoid duplicate implementation. |
+| Configurations | `quay.io/parraes/kubeoptix-configurations:1.0.8@sha256:745b67a4f5306024247bea130943519380d01e3c40b3394c36b268f0fb34f5e7` | The candidate [runtime contract](https://github.com/ShiftWise-AI/kubeoptix-configurations/blob/2074e114eea8b3cb58ff1ae8ee69f2a587a8e209/helm/configurations-api/templates/statefulset.yaml) replaces PostgreSQL with `/app/data/configuration` on the shared claim and `/run/secrets/kubeoptix/settings-key` from a separate Secret. Existing database data is not imported automatically. | A direct image update is unsafe: the Operator currently provides only PostgreSQL environment variables and neither required mount. PostgreSQL, its Secret, and its PVC must remain. | Critical: #130 owns the published-image cutover, migration, key backup, verification, rollback, storage scheduling, and retention. #125 owns provider and credential contract coordination. |
+| Core AI | `quay.io/parraes/kubeoptix-core-ai:1.0.11@sha256:3cdb84898f2b7565ee8680a2f451fe629b788446af9744a741b98c4d79a89ed3` | The candidate [workload](https://github.com/ShiftWise-AI/kubeoptix-core-ai/blob/76416ab129fe117e2f952893f5724d5f76415722/helm/kubeoptix-core-ai/templates/statefulset.yaml) keeps port 8000, the shared `/app/data` claim, health endpoints, and the existing settings URL. Report generation adds appendix and ZIP packaging and consumes expanded Harvester inventories. | No required Operator deployment change is evident for the pinned image or the reviewed candidate paths and environment names. Richer reports can still require corresponding Analyzer/Dashboard/Reporter versions and storage space. | Medium: validate as one published compatibility set in #134; do not expose report-format assumptions as an image-only update. |
+| Dashboard | `quay.io/parraes/kubeoptix-dashboard:1.0.11@sha256:79e8402346c7096f0c9f961c3d12730e55090bbecf120eb1b5766a95a1958329` | The [production server](https://github.com/ShiftWise-AI/kubeoptix-dashboard/blob/1d18f155c4eb9d605c3f5de2a3625d5ae017218d/server.mjs) keeps port 8080, `/healthz`, and the five internal service URLs. Candidate code adds provider UI, document versions, report grouping, per-namespace collection status, server-side identity sessions, and uses `SESSION_SECRET` for stable signing. | Current URLs and proxy shape remain compatible. The Operator creates a stable OAuth Secret but does not inject its `session_secret` into `SESSION_SECRET`; a candidate rollout therefore gets a new random application-session key after each pod restart. Browser time zone presentation is not controlled by the process `TZ` value. | High: #134 for session-secret wiring, API compatibility, authentication, and report/download flow; #133 for time zone presentation. |
+| Reporter | `quay.io/parraes/kubeoptix-reporter:1.0.10@sha256:0197edb98cc55c2492651e55e29550cf34bb74ceb472e9610e85109862c9d23b` | The candidate [workload](https://github.com/ShiftWise-AI/kubeoptix-reporter/blob/464c06c722be14b0d37916a2e8dbd7e1cf28d23b/helm/kubeoptix-reporter/templates/statefulset.yaml) reads reports from `/app/data/reports`, resolves version metadata from `/app/data/configuration/documents.json`, and otherwise uses `http://configurations-api:8000`. | The Operator already mounts the shared claim. Both `CONFIGURATIONS_API_URL` and `KUBEOPTIX_CONFIG_DIR` match code defaults, so no environment addition is currently required. The ClusterIP Service remains directly reachable inside the cluster and does not itself enforce authorization. | High: #134 must verify protected report/PDF downloads through Dashboard, deny direct unauthorized Reporter access, and validate old/new Configurations metadata contracts. |
+
+Additional conclusions:
+
+- Service names, cluster-internal URLs, target ports, and single-replica requirements remain aligned for the reviewed revisions.
+- An internal `Service` is not an authorization boundary. Integration tests must make the intended reachability and denial paths explicit, especially for Reporter APIs and direct access to Configurations and other backends.
+- Shared-PVC consumers must be tested with both RWO and RWX. RWO is safe only when all writers are scheduled to the same node; the Operator does not currently add co-location constraints for Configurations or the other consumers.
+- #125 remains the owner for provider and credential evolution. #126 remains the owner for Analyzer timeout configuration. #134 validates the published matrix and must not duplicate either issue.
+
+### Executable work
+
+The investigation is split into independently deliverable issues:
+
+| Work | Issue |
+| :--- | :--- |
+| Configurations file-storage cutover, migration, key lifecycle, backup, and rollback | #130 |
+| Configurable per-container resources and validation | #131 |
+| Harvester least-privilege inventory permissions | #132 |
+| IANA time zone validation and effective presentation | #133 |
+| Published image matrix and cross-module rollout/end-to-end validation | #134 |
+
+## Configurations Storage Migration Proposal
+
+The reviewed Configurations candidate has two required inputs absent from the current Operator workload:
+
+1. A writable shared PVC mounted at `/app/data`, producing `/app/data/configuration`.
+2. A stable encryption key Secret mounted read-only at `/run/secrets/kubeoptix/settings-key`.
+
+The key protects stored provider credentials. Losing or replacing it makes existing encrypted settings unreadable. `LegacyDocumentMigration` in the candidate only reorganizes legacy file-backed records; it is not a PostgreSQL importer. Therefore, changing the image does not migrate the current database.
+
+The safe migration gate is:
+
+1. Inventory the currently published Configurations schema and every data category: settings, active/legacy provider credentials, documents, versions, report/appendix/assets, checksums, actor metadata, and deletion state. Reject migration if the inventory cannot account for every record.
+2. Back up and test-restore PostgreSQL, its PVC, the Operator-created database Secret, the shared PVC, and the future encryption-key Secret. Record count manifests and SHA-256 checksums without placing credentials or full sensitive objects in logs, CRs, status, or issue comments.
+3. Export through a purpose-built, authenticated migration tool backed by the old published API/database schema. The export must be deterministic and include an import plan; a raw `pg_dump` is necessary for rollback but is not the application-level migration artifact.
+4. Build a staging claim from the backed-up shared data or a writable clone. Provision the key once. Start the candidate image with the key and staging claim, then import and verify counts, identities, current-version pointers, component order, media types, byte sizes, checksums, settings, and credential round trips.
+5. Quiesce all writers in a maintenance window. Take a final database/PVC/Secret backup, export the write delta, and complete the import. Block cutover unless application-level verification, readiness, and representative reads/downloads succeed.
+6. Replace only the Configurations workload contract while retaining PostgreSQL, its Service, PVC, and Secret. Test Analyzer publication, Harvester settings lookup, Reporter version resolution, and Dashboard edit/download flows against the candidate.
+7. Keep a defined rollback window. Before any writes occur on the new store, rollback can restore the old workload and unchanged claim. After new writes occur, restore requires either a verified reverse migration or restoring the final old backups with an explicitly accepted data-loss window. Never overlap old-database and file-backed writers.
+8. Retain the database, PVC, and Secret through a separate approval and restoration test. Any later cleanup must be a new decision; it must not be inferred from a successful forward migration.
+
+Failure behavior must be fail-closed:
+
+- Missing, unreadable, or malformed key: do not generate a replacement and do not overwrite existing encrypted settings.
+- Unmounted, absent, or non-writable storage: keep the workload unready and preserve all data.
+- RWO scheduling conflict, UID/group permission failure, checksum mismatch, incomplete import, or failed rollback rehearsal: block cutover.
+- Reconciliation, restart, and image rollback: never regenerate or rotate the key implicitly.
+
+The execution and OpenShift tests, including arbitrary UID, RWO/RWX, backup/restore, key rotation, restart, upgrade, and rollback after new writes, belong to #130.
+
+## Resource Configuration Proposal
+
+Preserve the currently reconciled resource values as compatibility defaults. The values are request CPU / request memory -> limit CPU / limit memory:
+
+| Container | Operator default |
+| :--- | :--- |
+| Harvester | `500m` / `1Gi` -> `2000m` / `4Gi` |
+| Analyzer | `250m` / `512Mi` -> `1000m` / `2Gi` |
+| Configurations | `100m` / `256Mi` -> no CPU limit / `768Mi` |
+| Core AI | `500m` / `1Gi` -> `2000m` / `4Gi` |
+| Dashboard | `50m` / `64Mi` -> `500m` / `256Mi` |
+| OAuth proxy | `50m` / `64Mi` -> `200m` / `128Mi` |
+| Reporter | `500m` / `1Gi` -> `2000m` / `4Gi` |
+| PostgreSQL | `100m` / `256Mi` -> no CPU limit / `512Mi` |
+
+Add an optional `spec.resources` object keyed by `harvester`, `analyzer`, `configurations`, `coreAI`, `dashboard`, `oauthProxy`, `reporter`, and `postgres`. Each entry should represent CPU and memory `requests` and `limits` with pointer string fields so omission remains distinguishable from an explicit empty value. Omission resolves to the compatibility table; a supplied value overrides only that dimension.
+
+An explicitly empty limit value should remove a default limit. This behavior must be represented consistently in the CRD schema, OLM form, sample, documentation, and reconciliation tests so users are never forced to keep a default CPU limit. Empty requests should either be rejected or intentionally mean removal of a request; that policy must be fixed in #131 before exposing the form. An API update must not mutate the CR by materializing resolved defaults.
+
+Validation and reconciliation requirements:
+
+- Parse quantities with Kubernetes `resource.ParseQuantity`; reject negative values, invalid formats, unsupported dimensions, and non-finite/zero-sized quantities where inappropriate.
+- Resolve a container's effective defaults plus overrides, then reject `requests > limits` for the same resource and report the field path in the condition/message.
+- Preserve absence of the Configurations and PostgreSQL CPU limits. Do not silently create a limit.
+- Reconcile only valid complete effective values. On invalid input, retain the last applied workload and report a clear condition.
+- A change to any effective value must update the pod template and trigger rollout; a no-op or invalid value must not.
+- Do not replace partial explicit overrides during later reconciliations, and preserve overrides through Operator upgrades.
+- The OLM creation form should prefill the compatibility table for discoverability without requiring old CRs to contain the new fields. Downgrade behavior and CRD field preservation must be documented.
+
+Tests cover all eight containers, each omitted field, partial overrides, explicit default-limit removal, invalid syntax, negative and zero quantities, request/limit inversion, no-op updates, rollout, OLM creation, upgrade, downgrade, arbitrary cluster policies, and user-authored values that are stricter than the defaults. Implementation belongs to #131.
+
+## Time Zone Proposal
+
+Keep `spec.timeZone` as the only user source. The default remains `America/Sao_Paulo`, and omission continues to resolve to that value for existing and new CRs. The Operator already places `TZ` in Harvester, Analyzer, Configurations, Core AI, Dashboard, Reporter, PostgreSQL, and the OAuth proxy, and a change updates pod templates.
+
+Runtime verification is still incomplete:
+
+- The reviewed Containerfiles use UBI, Java, Node.js, and Python but do not explicitly install or verify `tzdata`. The effective zone database and DST behavior of each published digest must be tested in its image.
+- Java and Python/OpenShift runtimes must be tested with `UTC`, `America/Sao_Paulo`, and a DST zone such as `Europe/Lisbon`. PostgreSQL and OAuth proxy need equivalent runtime checks.
+- Dashboard date formatting currently uses `Intl.DateTimeFormat` without an explicit `timeZone` option. A browser therefore uses its own zone, not the Node.js process `TZ`; server-side propagation cannot alone meet the presentation requirement.
+
+Use the following policy:
+
+1. Validate the value with `time.LoadLocation`. Embed the Go IANA database with `time/tzdata` so Operator validation does not depend on the host image.
+2. Reject an invalid value during reconciliation, set an `InvalidTimeZone` condition with the field path, and do not replace the last valid workload template. A new instance with an invalid value remains non-ready.
+3. Preserve historical timestamps as absolute instants. Collection and generated metadata should continue to include UTC or an offset; do not rewrite stored timestamps when the display zone changes.
+4. Propagate the same value to every applicable container. Any generated ConfigMap hash or direct environment value must participate in rollout detection.
+5. Deliver the value to the browser through a non-secret runtime contract and pass it as the `timeZone` option to `Intl.DateTimeFormat`. Locale controls language and date shape; the IANA zone controls presentation time.
+6. Verify an update produces one rollout per affected workload and leaves readiness, reports, downloads, database timestamps, proxy logs, and Dashboard display consistent.
+
+The CRD's current `MinLength=1` is necessary but cannot prove an IANA identifier. Admission CEL is not a reliable complete timezone registry, so executable validation should be in reconciliation. Tests cover omitted, `UTC`, `America/Sao_Paulo`, a DST transition, malformed values, fixed-offset-only values, invalid legacy CRs, update rollout, and current/candidate images. CRD/OLM/example changes and implementation belong to #133.
 
 ## Development & Testing
 

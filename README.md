@@ -126,7 +126,7 @@ If catalog history must be recovered, the private catalog workflow accepts the d
 
 ## Configuration
 
-Use the `ShiftWise` custom resource to configure shared storage and the time zone:
+Use the `ShiftWise` custom resource to configure shared storage, the time zone, and the Analyzer LLM timeout:
 
 | Field | Default | Description |
 | :--- | :--- | :--- |
@@ -135,18 +135,23 @@ Use the `ShiftWise` custom resource to configure shared storage and the time zon
 | `spec.storage.storageClassName` | Cluster default | StorageClass for a newly created PVC |
 | `spec.storage.existingClaim` | — | Reuse an existing PVC instead of creating one |
 | `spec.timeZone` | `America/Sao_Paulo` | IANA time zone applied to application StatefulSets |
+| `spec.analyzer.llmTimeoutSeconds` | `180` | Timeout in seconds for Analyzer HTTP calls to LLM providers |
 
 Example:
 
 ```yaml
 spec:
   timeZone: America/Sao_Paulo
+  analyzer:
+    llmTimeoutSeconds: 300
   storage:
     accessModes:
       - ReadWriteMany
 ```
 
 When `accessModes` is omitted, the Operator selects the named StorageClass, or the most recently created default StorageClass, and reads its `shiftwise.ai/rwx-supported` annotation. An administrator can set it to `true` for RWX or `false` for RWO after verifying the storage backend. If the annotation is absent, the Operator defaults to RWX only for the CRC StorageClass `crc-csi-hostpath-provisioner` with provisioner `kubevirt.io.hostpath-provisioner`. Kubernetes does not expose a reliable per-StorageClass list of supported access modes; for other classes without the annotation, or any class with an invalid annotation, the instance reports an error. Alternatively set `spec.storage.accessModes` explicitly.
+
+The Operator sets `LLM_TIMEOUT_S` on the Analyzer container. Omitting `spec.analyzer.llmTimeoutSeconds` uses 180 seconds; changing it updates the StatefulSet pod template and rolls out the Analyzer pods with the new value.
 
 RWO permits access from multiple pods only when they run on the same node. On a multi-node cluster, ensure all shared-volume consumers can run on that node or use a genuinely shared RWX backend. An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
 
@@ -228,7 +233,7 @@ None of the reviewed `develop` revisions is contained in the corresponding relea
 | Module | Operator image | `develop` evidence and difference | Current Operator impact | Priority and action |
 | :--- | :--- | :--- | :--- | :--- |
 | Harvester | `quay.io/parraes/kubeoptix-harvester:1.0.12@sha256:01d5e52e22efbec3ed4ebd9cd7fac711274f16406293ada5ac506997f9bdc1ac` | The [deployment](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/statefulset.yaml) adds Configurations lookup and bounded settings timeout; the chart adds read-only [SCC/RBAC](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-security-context.yaml), [network policy](https://github.com/ShiftWise-AI/kubeoptix-harvester/blob/d756b777099c4addeb3a3570822121dd15d91cfb/helm/kubeoptix-harvester/templates/clusterrole-network-isolation.yaml), and additional storage/monitoring inventories. | The URL has a matching in-cluster default, but the Operator does not declare the two new environment variables and does not grant all of the candidate chart's permissions. The pinned image is unaffected by these unreleased changes. | High: #132 for least-privilege RBAC; #134 for image, endpoint, optional-CRD, and end-to-end compatibility. |
-| Analyzer | `quay.io/parraes/kubeoptix-analyzer:1.0.10@sha256:5faec3b57a03cfe0468b40bdec53db70aa85908eaf4831b40733472667533f88` | The [chart](https://github.com/ShiftWise-AI/kubeoptix-analyzer/blob/904a9861a2862cdd1f3e44acfa367098db2b0db5/helm/kubeoptix-analyzer/templates/statefulset.yaml) retains the shared PVC and `SYSTEM_SETTINGS_URL`. Candidate code publishes deterministic report, appendix, and asset manifests to Configurations and changes the default LLM timeout to 180 seconds while preserving an environment override. | The URL and `/app/data` mount remain compatible. Publication requires the new Configurations storage contract and its versioned document APIs; it cannot be validated by changing the Analyzer image alone. Timeout configuration is intentionally tracked separately. | High: #134 for publication and cross-version flow; #126 for Operator-managed timeout. Avoid duplicate implementation. |
+| Analyzer | `quay.io/parraes/kubeoptix-analyzer:1.0.10@sha256:5faec3b57a03cfe0468b40bdec53db70aa85908eaf4831b40733472667533f88` | The [chart](https://github.com/ShiftWise-AI/kubeoptix-analyzer/blob/904a9861a2862cdd1f3e44acfa367098db2b0db5/helm/kubeoptix-analyzer/templates/statefulset.yaml) retains the shared PVC and `SYSTEM_SETTINGS_URL`. Candidate code publishes deterministic report, appendix, and asset manifests to Configurations and changes the default LLM timeout to 180 seconds while preserving an environment override. | The URL and `/app/data` mount remain compatible. Publication requires the new Configurations storage contract and its versioned document APIs; it cannot be validated by changing the Analyzer image alone. | High: #134 for publication and cross-version flow. |
 | Configurations | `quay.io/parraes/kubeoptix-configurations:1.0.8@sha256:745b67a4f5306024247bea130943519380d01e3c40b3394c36b268f0fb34f5e7` | The candidate [runtime contract](https://github.com/ShiftWise-AI/kubeoptix-configurations/blob/2074e114eea8b3cb58ff1ae8ee69f2a587a8e209/helm/configurations-api/templates/statefulset.yaml) replaces PostgreSQL with `/app/data/configuration` on the shared claim and `/run/secrets/kubeoptix/settings-key` from a separate Secret. Existing database data is not imported automatically. | A direct image update is unsafe: the Operator currently provides only PostgreSQL environment variables and neither required mount. PostgreSQL, its Secret, and its PVC must remain. | Critical: #130 owns the published-image cutover, migration, key backup, verification, rollback, storage scheduling, and retention. #125 owns provider and credential contract coordination. |
 | Core AI | `quay.io/parraes/kubeoptix-core-ai:1.0.11@sha256:3cdb84898f2b7565ee8680a2f451fe629b788446af9744a741b98c4d79a89ed3` | The candidate [workload](https://github.com/ShiftWise-AI/kubeoptix-core-ai/blob/76416ab129fe117e2f952893f5724d5f76415722/helm/kubeoptix-core-ai/templates/statefulset.yaml) keeps port 8000, the shared `/app/data` claim, health endpoints, and the existing settings URL. Report generation adds appendix and ZIP packaging and consumes expanded Harvester inventories. | No required Operator deployment change is evident for the pinned image or the reviewed candidate paths and environment names. Richer reports can still require corresponding Analyzer/Dashboard/Reporter versions and storage space. | Medium: validate as one published compatibility set in #134; do not expose report-format assumptions as an image-only update. |
 | Dashboard | `quay.io/parraes/kubeoptix-dashboard:1.0.11@sha256:79e8402346c7096f0c9f961c3d12730e55090bbecf120eb1b5766a95a1958329` | The [production server](https://github.com/ShiftWise-AI/kubeoptix-dashboard/blob/1d18f155c4eb9d605c3f5de2a3625d5ae017218d/server.mjs) keeps port 8080, `/healthz`, and the five internal service URLs. Candidate code adds provider UI, document versions, report grouping, per-namespace collection status, server-side identity sessions, and uses `SESSION_SECRET` for stable signing. | Current URLs and proxy shape remain compatible. The Operator creates a stable OAuth Secret but does not inject its `session_secret` into `SESSION_SECRET`; a candidate rollout therefore gets a new random application-session key after each pod restart. Browser time zone presentation is not controlled by the process `TZ` value. | High: #134 for session-secret wiring, API compatibility, authentication, and report/download flow; #133 for time zone presentation. |

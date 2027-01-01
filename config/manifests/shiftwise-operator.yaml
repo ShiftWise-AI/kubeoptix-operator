@@ -54,6 +54,16 @@ spec:
               description: ShiftWiseSpec defines the desired state of a ShiftWise platform instance.
               type: object
               properties:
+                analyzer:
+                  description: Analyzer configures the kubeoptix-analyzer workload.
+                  type: object
+                  properties:
+                    llmTimeoutSeconds:
+                      default: 180
+                      description: LLMTimeoutSeconds sets the HTTP timeout for Analyzer calls to an LLM provider.
+                      format: int32
+                      minimum: 1
+                      type: integer
                 timeZone:
                   default: America/Sao_Paulo
                   description: |-

@@ -11,6 +11,8 @@ type Settings struct {
 	Instance  string
 	TimeZone  string
 
+	AnalyzerLLMTimeoutSeconds int32
+
 	HarvesterImage      string
 	AnalyzerImage       string
 	CoreAIImage         string
@@ -41,6 +43,8 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		Namespace: sw.Spec.Namespace(),
 		Instance:  sw.Name,
 		TimeZone:  firstNonEmpty(sw.Spec.TimeZone, "America/Sao_Paulo"),
+
+		AnalyzerLLMTimeoutSeconds: defaultPositiveInt32(sw.Spec.Analyzer.LLMTimeoutSeconds, 180),
 
 		ClaimName:    firstNonEmpty(sw.Spec.Storage.ExistingClaim, sw.Spec.Storage.Name, constants.DataClaimName),
 		StorageSize:  firstNonEmpty(sw.Spec.Storage.Size, constants.DefaultStorageSize),
@@ -80,6 +84,13 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func defaultPositiveInt32(value, fallback int32) int32 {
+	if value > 0 {
+		return value
+	}
+	return fallback
 }
 
 func enabledComponents(s Settings) []string {

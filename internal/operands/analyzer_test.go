@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
@@ -17,7 +18,7 @@ import (
 
 func TestProviderRuntimeContract(t *testing.T) {
 	t.Parallel()
-	analyzer := analyzerSTS(Settings{Namespace: "test"}, nil)
+	analyzer := analyzerSTS(Settings{Namespace: "test", AnalyzerLLMTimeoutSeconds: 180}, nil)
 	configurations := configurationsSTS(Settings{Namespace: "test"}, nil)
 
 	for name, sts := range map[string]struct {
@@ -78,6 +79,52 @@ func TestProviderRuntimeContract(t *testing.T) {
 	}
 }
 
+func TestAnalyzerLLMTimeoutReconciliation(t *testing.T) {
+	t.Parallel()
+	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	sw := newShiftWise()
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name       string
+		configured int32
+		want       string
+	}{
+		{name: "default", want: "180"},
+		{name: "override", configured: 300, want: "300"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw.Spec.Analyzer.LLMTimeoutSeconds = tc.configured
+			sts := analyzerSTS(FromCR(sw), nil)
+			if err := apply(ctx, c, scheme, nil, sts); err != nil {
+				t.Fatal(err)
+			}
+
+			got := &appsv1.StatefulSet{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(sts), got); err != nil {
+				t.Fatal(err)
+			}
+			count := 0
+			for _, variable := range got.Spec.Template.Spec.Containers[0].Env {
+				if variable.Name != "LLM_TIMEOUT_S" {
+					continue
+				}
+				count++
+				if variable.Value != tc.want || variable.ValueFrom != nil {
+					t.Fatalf("LLM_TIMEOUT_S = %+v, want %q", variable, tc.want)
+				}
+			}
+			if count != 1 {
+				t.Fatalf("LLM_TIMEOUT_S entries = %d, want 1", count)
+			}
+		})
+	}
+}
+
 func TestProviderRolloutWaitsForAnalyzer(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
@@ -85,10 +132,11 @@ func TestProviderRolloutWaitsForAnalyzer(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := Settings{
-		Namespace:           "test",
-		Analyzer:            true,
-		AnalyzerImage:       "analyzer:new",
-		ConfigurationsImage: "configurations:new",
+		Namespace:                 "test",
+		Analyzer:                  true,
+		AnalyzerImage:             "analyzer:new",
+		AnalyzerLLMTimeoutSeconds: 180,
+		ConfigurationsImage:       "configurations:new",
 	}
 	newAnalyzer := analyzerSTS(settings, nil)
 	newAnalyzer.Generation = 2

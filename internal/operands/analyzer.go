@@ -3,6 +3,7 @@ package operands
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -83,6 +84,7 @@ func analyzerSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							envVar("ENV", "openshift"),
 							envVar("SYSTEM_SETTINGS_URL", "http://"+constants.ConfigurationsAPIService+":8000"),
 							secretEnv(constants.RuntimeTokenKey, constants.RuntimeSecretName, constants.RuntimeTokenKey),
+							envVar("LLM_TIMEOUT_S", strconv.FormatInt(int64(defaultPositiveInt32(s.AnalyzerLLMTimeoutSeconds, 180)), 10)),
 							envVar("TZ", s.TimeZone),
 						},
 						Ports:        []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},

@@ -5,6 +5,8 @@ metadata:
   namespace: openshift-operators
 spec:
   timeZone: America/Sao_Paulo
+  analyzer:
+    llmTimeoutSeconds: 180
   storage:
     name: harvester-app-data
     size: 10Gi

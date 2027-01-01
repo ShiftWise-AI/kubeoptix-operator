@@ -17,6 +17,17 @@ type ShiftWiseSpec struct {
 
 	// Storage configures the shared PVC used by Harvester, Analyzer, Core AI and Reporter.
 	Storage StorageSpec `json:"storage,omitempty"`
+
+	// Analyzer configures the kubeoptix-analyzer workload.
+	Analyzer AnalyzerSpec `json:"analyzer,omitempty"`
+}
+
+// AnalyzerSpec configures the Analyzer workload.
+type AnalyzerSpec struct {
+	// LLMTimeoutSeconds sets the HTTP timeout for Analyzer calls to an LLM provider.
+	// +kubebuilder:default=180
+	// +kubebuilder:validation:Minimum=1
+	LLMTimeoutSeconds int32 `json:"llmTimeoutSeconds,omitempty"`
 }
 
 // StorageSpec configures the shared data volume.

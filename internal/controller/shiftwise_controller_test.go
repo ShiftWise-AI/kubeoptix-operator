@@ -111,6 +111,60 @@ func TestReconcileReadinessErrors(t *testing.T) {
 	}
 }
 
+func TestReconcileUpdatesAnalyzerBeforeConfigurations(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := shiftwisev1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	instance := &shiftwisev1alpha1.ShiftWise{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "shiftwise",
+			Namespace:  "shiftwise-ai",
+			UID:        "test-uid",
+			Generation: 1,
+			Finalizers: []string{constants.Finalizer},
+		},
+		Spec: shiftwisev1alpha1.ShiftWiseSpec{
+			Storage: shiftwisev1alpha1.StorageSpec{AccessModes: []string{"ReadWriteOnce"}},
+		},
+	}
+	var workloads []string
+	c := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(instance).
+		WithStatusSubresource(instance).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if _, ok := obj.(*appsv1.StatefulSet); ok {
+					workloads = append(workloads, obj.GetName())
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+		}).
+		Build()
+	r := &ShiftWiseReconciler{Client: c, Scheme: scheme}
+	_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(instance)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer, configurations := -1, -1
+	for i, name := range workloads {
+		switch name {
+		case constants.AnalyzerName:
+			analyzer = i
+		case constants.ConfigurationsName:
+			configurations = i
+		}
+	}
+	if analyzer < 0 || configurations < 0 || analyzer >= configurations {
+		t.Fatalf("workload rollout order = %v, want Analyzer before Configurations", workloads)
+	}
+}
+
 func TestReconcileInvalidStorageReportsError(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()

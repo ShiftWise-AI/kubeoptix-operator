@@ -19,6 +19,7 @@
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
+- [Provider Settings Rollout](#provider-settings-rollout)
 - [Usage & Examples](#usage--examples)
 - [Component Contract Investigation](#component-contract-investigation)
 - [Configurations Storage Migration Proposal](#configurations-storage-migration-proposal)
@@ -148,6 +149,24 @@ spec:
 When `accessModes` is omitted, the Operator selects the named StorageClass, or the most recently created default StorageClass, and reads its `shiftwise.ai/rwx-supported` annotation. An administrator can set it to `true` for RWX or `false` for RWO after verifying the storage backend. If the annotation is absent, the Operator defaults to RWX only for the CRC StorageClass `crc-csi-hostpath-provisioner` with provisioner `kubevirt.io.hostpath-provisioner`. Kubernetes does not expose a reliable per-StorageClass list of supported access modes; for other classes without the annotation, or any class with an invalid annotation, the instance reports an error. Alternatively set `spec.storage.accessModes` explicitly.
 
 RWO permits access from multiple pods only when they run on the same node. On a multi-node cluster, ensure all shared-volume consumers can run on that node or use a genuinely shared RWX backend. An existing PVC is not converted when its access mode changes. To migrate a `ReadWriteOnce` claim, back up the data, stop writers, copy the data to a new `ReadWriteMany` claim, and set `spec.storage.existingClaim` to that claim's name.
+
+## Provider Settings Rollout
+
+Provider credentials remain owned by Configurations and are not fields of the `ShiftWise` custom resource. The Operator injects no provider key, model, base URL, or consent value into workload environment variables, annotations, ConfigMaps, or status. Analyzer receives only the internal Configurations service root and a Secret-backed token for the protected `/system-settings/runtime/llm` contract. Existing token data is preserved on reconciliation and rollout.
+
+The current legacy-compatible pin set is Configurations `1.0.8` plus Analyzer `1.0.10`. Existing installations without provider-aware settings continue to use this pair. A provider-aware rollout requires a published Configurations release newer than `1.0.8` that implements the protected runtime endpoint and a published Analyzer release newer than `1.0.10` that consumes the same contract. Dashboard provider settings additionally require a release newer than the currently pinned `1.0.11`. Release each component by immutable tag-and-digest, and do not pair a credential-masking Configurations image with an Analyzer that still depends on raw credentials in `/system-settings`.
+
+The Analyzer-first reconciliation order preserves the compatibility window: the new Analyzer can fall back to the legacy public settings response while the old Configurations service is running. When the Configurations image changes, the Operator waits until the desired Analyzer image has completed its StatefulSet rollout before replacing Configurations and removing credentials from public responses. Roll back the workload image pair together. The Operator never rewrites provider records, their storage, or the runtime token during ordinary upgrades.
+
+Analyzer provider calls require normal pod DNS and HTTPS egress:
+
+- OpenAI: `api.openai.com` or the administrator-approved OpenAI-compatible host
+- Google Gemini: `generativelanguage.googleapis.com`
+- Anthropic: `api.anthropic.com`
+- xAI/Grok: `api.x.ai`
+- Cursor and custom OpenAI-compatible providers: their explicitly configured host
+
+Before enabling external analysis, cluster administrators must allow DNS plus TCP 443 for the applicable hosts through OpenShift `NetworkPolicy`, `EgressFirewall`, proxy, and firewall configuration. A restrictive namespace or pod policy is not overridden by the Operator. Validate DNS and TLS reachability without provider credentials before rollout; during analysis, inspect the Analyzer pod logs for explicit authentication, permission, rate-limit, timeout, TLS, or DNS errors. Do not include credentials in diagnostics or logs.
 
 ## Usage & Examples
 

@@ -39,8 +39,11 @@ const (
 
 	DataClaimName      = "harvester-app-data"
 	PostgresSecretName = "kubeoptix-db"
+	RuntimeSecretName  = "kubeoptix-configurations-runtime"
 	DashboardConfigMap = "kubeoptix-dashboard-env"
 	DashboardContainer = "dashboard"
+
+	RuntimeTokenKey = "KUBEOPTIX_INTERNAL_RUNTIME_TOKEN"
 
 	DashboardServiceAccount = "kubeoptix-dashboard"
 	DashboardOAuthSecret    = "kubeoptix-dashboard-oauth"

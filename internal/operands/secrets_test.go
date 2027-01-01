@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
+	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
 
 type failingRandomReader struct {
@@ -51,6 +52,12 @@ func TestReconcileGeneratedSecrets(t *testing.T) {
 	}{
 		{"postgres", "POSTGRESQL_PASSWORD", postgresSecret},
 		{"oauth", "session_secret", dashboardOAuthSecret},
+		{"runtime", constants.RuntimeTokenKey, func(s Settings, ls map[string]string) *corev1.Secret {
+			return &corev1.Secret{
+				ObjectMeta: objectMeta(constants.RuntimeSecretName, s.Namespace, ls),
+				Type:       corev1.SecretTypeOpaque,
+			}
+		}},
 	} {
 		t.Run(kind.name, func(t *testing.T) {
 			for _, scenario := range []string{"create", "random failure", "partial random failure", "existing", "get failure", "create failure", "concurrent create"} {

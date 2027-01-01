@@ -108,11 +108,18 @@ func (r *ShiftWiseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if settings.Harvester {
 		recErr = operands.ReconcileHarvester(ctx, r.Client, r.Scheme, instance, settings)
 	}
-	if recErr == nil && settings.Configurations {
-		recErr = operands.ReconcileConfigurations(ctx, r.Client, r.Scheme, instance, settings)
-	}
+	// Analyzer accepts the legacy settings response while a provider-aware
+	// Configurations rollout is still in progress, so update it first and
+	// wait for its desired revision before replacing Configurations.
 	if recErr == nil && settings.Analyzer {
 		recErr = operands.ReconcileAnalyzer(ctx, r.Client, r.Scheme, instance, settings)
+	}
+	rolloutReady := true
+	if recErr == nil && settings.Configurations {
+		rolloutReady, recErr = operands.ProviderRolloutReady(ctx, r.Client, settings)
+	}
+	if recErr == nil && rolloutReady && settings.Configurations {
+		recErr = operands.ReconcileConfigurations(ctx, r.Client, r.Scheme, instance, settings)
 	}
 	if recErr == nil && settings.CoreAI {
 		recErr = operands.ReconcileCoreAI(ctx, r.Client, r.Scheme, instance, settings)

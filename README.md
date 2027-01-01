@@ -285,7 +285,8 @@ None of the reviewed `develop` revisions is contained in the corresponding relea
 Additional conclusions:
 
 - Service names, cluster-internal URLs, target ports, and single-replica requirements remain aligned for the reviewed revisions.
-- An internal `Service` is not an authorization boundary. Integration tests must make the intended reachability and denial paths explicit, especially for Reporter APIs and direct access to Configurations and other backends.
+- The published tag-and-digest baseline, source-release commits, network boundaries, rollout and rollback order, and live validation gates are recorded in the [component compatibility matrix](docs/component-compatibility-matrix.md).
+- An internal `Service` is not an authorization boundary. The Operator now installs default-deny ingress with explicit application-to-application peers and OpenShift ingress to Dashboard; Reporter is reachable only from Dashboard pods. Integration tests must still verify denial in the target CNI implementation.
 - Shared-PVC consumers must be tested with both RWO and RWX. RWO is safe only when all writers are scheduled to the same node; the Operator does not currently add co-location constraints for Configurations or the other consumers.
 - #125 remains the owner for provider and credential evolution. #126 remains the owner for Analyzer timeout configuration. #134 validates the published matrix and must not duplicate either issue.
 

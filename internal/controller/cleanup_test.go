@@ -8,6 +8,7 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -99,6 +100,7 @@ func TestCleanupPreservesDataAndRemovesRuntimeResources(t *testing.T) {
 		&appsv1.StatefulSet{ObjectMeta: legacyMeta(constants.HarvesterName, ns)},
 		&corev1.PersistentVolumeClaim{ObjectMeta: legacyMeta(constants.DataClaimName, ns)},
 		&corev1.ConfigMap{ObjectMeta: legacyMeta(constants.DashboardConfigMap, ns)},
+		&networkingv1.NetworkPolicy{ObjectMeta: legacyMeta("kubeoptix-deny-ingress", ns)},
 		&corev1.Secret{ObjectMeta: legacyMeta(constants.PostgresSecretName, ns)},
 		&corev1.ServiceAccount{ObjectMeta: legacyMeta(constants.SharedServiceAccount, ns)},
 		&corev1.ServiceAccount{ObjectMeta: legacyMeta(constants.HarvesterServiceAccount, ns)},

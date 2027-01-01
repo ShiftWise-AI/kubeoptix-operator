@@ -89,7 +89,7 @@ func analyzerSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						},
 						Ports:        []corev1.ContainerPort{{Name: "http", ContainerPort: 8000, Protocol: corev1.ProtocolTCP}},
 						VolumeMounts: []corev1.VolumeMount{mount("app-data", "/app/data")},
-						Resources:    cpuMem("250m", "512Mi", "1000m", "2Gi"),
+						Resources:    resourcesFor(s, resourceAnalyzer),
 					}},
 					Volumes: []corev1.Volume{pvcVolume("app-data", s.ClaimName)},
 				},

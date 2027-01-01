@@ -205,6 +205,18 @@ installation watches all namespaces.
 
 Changing `spec.timeZone` updates the pod templates and triggers a rolling update so workloads receive the new value. The Operator's suggested default time zone is `America/Sao_Paulo`; set another IANA identifier such as `Europe/Lisbon` or `UTC` when appropriate.
 
+`spec.resources` can override CPU and memory requests or limits for each managed container. Omitted fields retain the compatibility defaults; partial overrides do not replace other values. For example, this removes the default Dashboard CPU limit while retaining every other default:
+
+```yaml
+spec:
+  resources:
+    dashboard:
+      limits:
+        cpu: ""
+```
+
+An explicitly empty `limits.cpu` or `limits.memory` removes that default limit. Empty requests are invalid. Invalid quantities, non-positive quantities, or effective requests greater than their limits leave the last applied workloads unchanged and set the `ShiftWise` status to `Error` until corrected.
+
 > [!WARNING]
 > Deleting a `ShiftWise` instance while the Operator is running deletes its PostgreSQL and Operator-created shared PVCs. Depending on the volume reclaim policy, stored data may be permanently deleted. A claim supplied with `spec.storage.existingClaim` is retained. The Operator may also delete a namespace it created, including other resources added to it. Back up required data before deletion.
 
@@ -287,7 +299,7 @@ Failure behavior must be fail-closed:
 
 The execution and OpenShift tests, including arbitrary UID, RWO/RWX, backup/restore, key rotation, restart, upgrade, and rollback after new writes, belong to #130.
 
-## Resource Configuration Proposal
+## Resource Configuration
 
 Preserve the currently reconciled resource values as compatibility defaults. The values are request CPU / request memory -> limit CPU / limit memory:
 
@@ -302,9 +314,9 @@ Preserve the currently reconciled resource values as compatibility defaults. The
 | Reporter | `500m` / `1Gi` -> `2000m` / `4Gi` |
 | PostgreSQL | `100m` / `256Mi` -> no CPU limit / `512Mi` |
 
-Add an optional `spec.resources` object keyed by `harvester`, `analyzer`, `configurations`, `coreAI`, `dashboard`, `oauthProxy`, `reporter`, and `postgres`. Each entry should represent CPU and memory `requests` and `limits` with pointer string fields so omission remains distinguishable from an explicit empty value. Omission resolves to the compatibility table; a supplied value overrides only that dimension.
+The optional `spec.resources` object is keyed by `harvester`, `analyzer`, `configurations`, `coreAI`, `dashboard`, `oauthProxy`, `reporter`, and `postgres`. Each entry represents CPU and memory `requests` and `limits`. Omission resolves to the compatibility table at reconciliation time without writing the defaults into the CR, and a supplied value overrides only that dimension.
 
-An explicitly empty limit value should remove a default limit. This behavior must be represented consistently in the CRD schema, OLM form, sample, documentation, and reconciliation tests so users are never forced to keep a default CPU limit. Empty requests should either be rejected or intentionally mean removal of a request; that policy must be fixed in #131 before exposing the form. An API update must not mutate the CR by materializing resolved defaults.
+An explicitly empty limit removes a default limit. Use `limits.cpu: ""` or `limits.memory: ""` for removal; an omitted limit retains the default, while an empty request is rejected. The sample and OLM creation form show concrete compatibility defaults for discoverability, except that Configurations and PostgreSQL CPU limits remain absent. The Operator never materializes resolved defaults into stored CR fields.
 
 Validation and reconciliation requirements:
 
@@ -316,7 +328,9 @@ Validation and reconciliation requirements:
 - Do not replace partial explicit overrides during later reconciliations, and preserve overrides through Operator upgrades.
 - The OLM creation form should prefill the compatibility table for discoverability without requiring old CRs to contain the new fields. Downgrade behavior and CRD field preservation must be documented.
 
-Tests cover all eight containers, each omitted field, partial overrides, explicit default-limit removal, invalid syntax, negative and zero quantities, request/limit inversion, no-op updates, rollout, OLM creation, upgrade, downgrade, arbitrary cluster policies, and user-authored values that are stricter than the defaults. Implementation belongs to #131.
+Changing an effective resource value changes the StatefulSet pod template and causes a rollout. Rewriting an equivalent or omitted value is a no-op for the pod template. Cluster admission policies can still reject stricter or unsupported combinations at reconciliation time; correct the CR or policy and retry while the previous template remains available.
+
+When upgrading, existing CRs without `spec.resources` continue using the compatibility defaults. User-authored overrides remain in the CR and are resolved on every reconciliation; they are not copied into Operator-managed objects. Do not downgrade the CRD to a version that does not declare these fields: an API write against the older structural schema can prune them, and an older Operator will ignore them. Back up the CRs, retain the newer CRD, and upgrade the Operator before changing resource settings when rollback is required.
 
 ## Time Zone Proposal
 

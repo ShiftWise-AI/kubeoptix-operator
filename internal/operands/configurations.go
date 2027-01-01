@@ -66,7 +66,7 @@ func configurationsSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						LivenessProbe:  httpProbe("/q/health/live", 8000, 20, 10, 3, 3),
 						ReadinessProbe: httpProbe("/q/health/ready", 8000, 10, 10, 3, 3),
 						StartupProbe:   httpProbe("/q/health/started", 8000, 5, 5, 3, 24),
-						Resources:      cpuMem("100m", "256Mi", "", "768Mi"),
+						Resources:      resourcesFor(s, resourceConfigurations),
 					}},
 				},
 			},

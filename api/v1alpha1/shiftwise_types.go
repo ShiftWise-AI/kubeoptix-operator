@@ -20,6 +20,9 @@ type ShiftWiseSpec struct {
 
 	// Analyzer configures the kubeoptix-analyzer workload.
 	Analyzer AnalyzerSpec `json:"analyzer,omitempty"`
+
+	// Resources optionally overrides CPU and memory requests and limits per container.
+	Resources *ResourcesSpec `json:"resources,omitempty"`
 }
 
 // AnalyzerSpec configures the Analyzer workload.
@@ -39,6 +42,42 @@ type StorageSpec struct {
 	Size             string   `json:"size,omitempty"`
 	StorageClassName string   `json:"storageClassName,omitempty"`
 	AccessModes      []string `json:"accessModes,omitempty"`
+}
+
+// ResourcesSpec configures resources for each application and auxiliary container.
+type ResourcesSpec struct {
+	Harvester      *ContainerResourceSpec `json:"harvester,omitempty"`
+	Analyzer       *ContainerResourceSpec `json:"analyzer,omitempty"`
+	Configurations *ContainerResourceSpec `json:"configurations,omitempty"`
+	CoreAI         *ContainerResourceSpec `json:"coreAI,omitempty"`
+	Dashboard      *ContainerResourceSpec `json:"dashboard,omitempty"`
+	OAuthProxy     *ContainerResourceSpec `json:"oauthProxy,omitempty"`
+	Reporter       *ContainerResourceSpec `json:"reporter,omitempty"`
+	Postgres       *ContainerResourceSpec `json:"postgres,omitempty"`
+}
+
+// ContainerResourceSpec configures requests and limits for one container.
+type ContainerResourceSpec struct {
+	Requests ResourceRequestSpec `json:"requests,omitempty"`
+	Limits   ResourceLimitSpec   `json:"limits,omitempty"`
+}
+
+// ResourceRequestSpec accepts positive Kubernetes CPU and memory quantities.
+type ResourceRequestSpec struct {
+	// +kubebuilder:validation:Pattern=`^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	CPU *string `json:"cpu,omitempty"`
+
+	// +kubebuilder:validation:Pattern=`^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	Memory *string `json:"memory,omitempty"`
+}
+
+// ResourceLimitSpec accepts positive Kubernetes quantities or an empty value to remove a default limit.
+type ResourceLimitSpec struct {
+	// +kubebuilder:validation:Pattern=`^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	CPU *string `json:"cpu,omitempty"`
+
+	// +kubebuilder:validation:Pattern=`^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$`
+	Memory *string `json:"memory,omitempty"`
 }
 
 // Namespace returns the operand project (always shiftwise-ai).

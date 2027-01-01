@@ -68,6 +68,227 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
+              resources:
+                description: Resources optionally overrides CPU and memory requests
+                  and limits per container.
+                properties:
+                  analyzer:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  configurations:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  coreAI:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  dashboard:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  harvester:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  oauthProxy:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  postgres:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                  reporter:
+                    description: ContainerResourceSpec configures requests and limits
+                      for one container.
+                    properties:
+                      limits:
+                        description: ResourceLimitSpec accepts positive Kubernetes
+                          quantities or an empty value to remove a default limit.
+                        properties:
+                          cpu:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^$|^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                      requests:
+                        description: ResourceRequestSpec accepts positive Kubernetes
+                          CPU and memory quantities.
+                        properties:
+                          cpu:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                          memory:
+                            pattern: ^(\+?([0-9]*[1-9][0-9]*(\.[0-9]*)?|[0-9]*\.[0-9]*[1-9][0-9]*)([eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?)$
+                            type: string
+                        type: object
+                    type: object
+                type: object
               storage:
                 description: Storage configures the shared PVC used by Harvester,
                   Analyzer, Core AI and Reporter.

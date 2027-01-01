@@ -1,6 +1,8 @@
 package operands
 
 import (
+	corev1 "k8s.io/api/core/v1"
+
 	shiftwisev1alpha1 "github.com/ShiftWise-AI/kubeoptix-operator/api/v1alpha1"
 	"github.com/ShiftWise-AI/kubeoptix-operator/internal/constants"
 )
@@ -12,6 +14,7 @@ type Settings struct {
 	TimeZone  string
 
 	AnalyzerLLMTimeoutSeconds int32
+	Resources                 map[string]corev1.ResourceRequirements
 
 	HarvesterImage      string
 	AnalyzerImage       string
@@ -45,6 +48,7 @@ func FromCR(sw *shiftwisev1alpha1.ShiftWise) Settings {
 		TimeZone:  firstNonEmpty(sw.Spec.TimeZone, "America/Sao_Paulo"),
 
 		AnalyzerLLMTimeoutSeconds: defaultPositiveInt32(sw.Spec.Analyzer.LLMTimeoutSeconds, 180),
+		Resources:                 defaultContainerResources(),
 
 		ClaimName:    firstNonEmpty(sw.Spec.Storage.ExistingClaim, sw.Spec.Storage.Name, constants.DataClaimName),
 		StorageSize:  firstNonEmpty(sw.Spec.Storage.Size, constants.DefaultStorageSize),

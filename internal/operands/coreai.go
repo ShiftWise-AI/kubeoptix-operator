@@ -53,7 +53,7 @@ func coreAISTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 							envVar("KUBEOPTIX_METADATA_DIR", "/app/data/assessment"),
 							envVar("KUBEOPTIX_OUTPUT_DIR", "/app/data/reports"),
 						},
-						Resources: cpuMem("500m", "1Gi", "2000m", "4Gi"),
+						Resources: resourcesFor(s, resourceCoreAI),
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: boolPtr(false),
 							Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},

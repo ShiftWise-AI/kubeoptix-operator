@@ -9,6 +9,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -200,5 +202,71 @@ func TestReconcileInvalidStorageReportsError(t *testing.T) {
 	}
 	if len(pvcs.Items) != 0 {
 		t.Fatal("invalid storage created a PVC")
+	}
+}
+
+func TestReconcileInvalidResourcesPreservesLastAppliedWorkload(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, shiftwisev1alpha1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invalid := "invalid"
+	instance := &shiftwisev1alpha1.ShiftWise{
+		ObjectMeta: metav1.ObjectMeta{Name: "shiftwise", Namespace: "shiftwise-ai", Generation: 2, Finalizers: []string{constants.Finalizer}},
+		Spec: shiftwisev1alpha1.ShiftWiseSpec{
+			Resources: &shiftwisev1alpha1.ResourcesSpec{
+				Harvester: &shiftwisev1alpha1.ContainerResourceSpec{
+					Requests: shiftwisev1alpha1.ResourceRequestSpec{CPU: &invalid},
+				},
+			},
+		},
+	}
+	existing := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: constants.HarvesterName, Namespace: constants.DefaultNamespace, Labels: map[string]string{
+			"app.kubernetes.io/managed-by": constants.ManagedBy,
+			"app.kubernetes.io/part-of":    constants.AppName,
+		}},
+		Spec: appsv1.StatefulSetSpec{
+			Template: corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{
+					Name: constants.HarvesterName,
+					Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")},
+					},
+				}}},
+			},
+		},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(instance).WithObjects(instance, existing).Build()
+	r := &ShiftWiseReconciler{Client: c, Scheme: scheme}
+	key := client.ObjectKeyFromObject(instance)
+	result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RequeueAfter != requeueAfter {
+		t.Fatalf("result = %+v, want resource validation retry", result)
+	}
+	got := &shiftwisev1alpha1.ShiftWise{}
+	if err := c.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != "Error" || !strings.Contains(got.Status.Message, "spec.resources.harvester.requests.cpu") {
+		t.Fatalf("unexpected status: %+v", got.Status)
+	}
+	condition := apimeta.FindStatusCondition(got.Status.Conditions, "Ready")
+	if condition == nil || condition.Status != metav1.ConditionFalse ||
+		!strings.Contains(condition.Message, "spec.resources.harvester.requests.cpu") {
+		t.Fatalf("unexpected readiness condition: %+v", condition)
+	}
+	workload := &appsv1.StatefulSet{}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(existing), workload); err != nil {
+		t.Fatal(err)
+	}
+	if workload.Spec.Template.Spec.Containers[0].Resources.Requests.Cpu().String() != "500m" {
+		t.Fatalf("invalid update changed workload resources: %v", workload.Spec.Template.Spec.Containers[0].Resources)
 	}
 }

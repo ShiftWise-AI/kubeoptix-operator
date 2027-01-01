@@ -73,7 +73,7 @@ func reporterSTS(s Settings, ls map[string]string) *appsv1.StatefulSet {
 						StartupProbe:   httpProbe("/health", 8000, 10, 5, 2, 12),
 						ReadinessProbe: httpProbe("/health", 8000, 0, 10, 2, 3),
 						LivenessProbe:  httpProbe("/health", 8000, 0, 10, 2, 3),
-						Resources:      cpuMem("500m", "1Gi", "2000m", "4Gi"),
+						Resources:      resourcesFor(s, resourceReporter),
 						VolumeMounts:   []corev1.VolumeMount{mount("app-data", "/app/data")},
 					}},
 					Volumes: []corev1.Volume{pvcVolume("app-data", s.ClaimName)},

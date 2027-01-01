@@ -4,6 +4,14 @@
 
 ### Added
 
+- Added a verified component compatibility baseline with immutable tags and
+  digests, source release commits, service and storage contracts, live
+  OpenShift validation gates, and upgrade and rollback procedures.
+- Added default-deny ingress NetworkPolicies with explicit application peers,
+  OpenShift Route ingress, and Dashboard-only access to Reporter.
+- Added contract tests for pinned images, service discovery, probes, shared
+  storage, OAuth proxy authentication, NetworkPolicy restrictions, and
+  idempotent policy reconciliation.
 - Added a traceable component contract matrix for the six KubeOptix modules,
   including reviewed `develop` revisions, pinned images, compatibility gaps,
   priorities, and executable follow-up issues.
@@ -31,6 +39,8 @@
 
 ### Changed
 
+- Added Analyzer startup, readiness, and liveness probes for the published
+  `/health` endpoint.
 - Reordered image reconciliation so Analyzer reaches the compatible provider
   settings contract before Configurations is updated.
 - Wait for the desired Analyzer StatefulSet revision before rolling out a
